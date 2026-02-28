@@ -80,7 +80,7 @@ LOGPALETTE = tagLOGPALETTE
 DVTARGETDEVICE = tagDVTARGETDEVICE
 DVEXTENTINFO = tagExtentInfo
 
-IAdviseSink = IUnknown  # fake the interface
+from comtypes.dataobject import IAdviseSink
 
 
 class IViewObject(IUnknown):
