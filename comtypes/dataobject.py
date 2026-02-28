@@ -8,19 +8,22 @@ from ctypes.wintypes import (
     HENHMETAFILE,
     HGLOBAL,
     LONG,
+    UINT,
     WORD,
 )
 from ctypes.wintypes import HANDLE as HMETAFILEPICT
 from ctypes.wintypes import WORD as CLIPFORMAT
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional, TypeVar
+from typing import Union as _UnionT
 
 from comtypes import COMMETHOD, GUID, IUnknown
 from comtypes.monikers import IMoniker
+from comtypes.shelllink import LPITEMIDLIST as PIDLIST_ABSOLUTE
 from comtypes.storage import IStorage
 from comtypes.stream import IStream
 
 if TYPE_CHECKING:
-    from ctypes import _Pointer
+    from ctypes import _CArgObject, _Pointer
 
     from comtypes import hints  # type: ignore # noqa
 
@@ -303,12 +306,90 @@ _ole32 = OleDLL("ole32")
 
 _OleRegEnumFormatEtc = _ole32.OleRegEnumFormatEtc
 _OleRegEnumFormatEtc.argtypes = [POINTER(GUID), DWORD, POINTER(POINTER(IEnumFORMATETC))]
+_OleRegEnumFormatEtc.restype = HRESULT
+
+_OleGetClipboard = _ole32.OleGetClipboard
+_OleGetClipboard.argtypes = [POINTER(POINTER(IDataObject))]
+_OleGetClipboard.restype = HRESULT
+
+_OleSetClipboard = _ole32.OleSetClipboard
+_OleSetClipboard.argtypes = [POINTER(IDataObject)]
+_OleSetClipboard.restype = HRESULT
+
+_CreateDataCache = _ole32.CreateDataCache
+_CreateDataCache.argtypes = [
+    POINTER(IUnknown),
+    POINTER(GUID),
+    POINTER(GUID),
+    POINTER(POINTER(IUnknown)),
+]
+_CreateDataCache.restype = HRESULT
+
+_shell32 = OleDLL("shell32")
+
+_SHCreateDataObject = _shell32.SHCreateDataObject
+_SHCreateDataObject.argtypes = [
+    PIDLIST_ABSOLUTE,
+    UINT,
+    POINTER(PIDLIST_ABSOLUTE),
+    POINTER(IUnknown),
+    POINTER(GUID),
+    POINTER(POINTER(IDataObject)),
+]
+_SHCreateDataObject.restype = HRESULT
+
+if TYPE_CHECKING:
+
+    def ReleaseStgMedium(
+        medium: _UnionT["_Pointer[tagSTGMEDIUM]", "_CArgObject"], /
+    ): ...
+else:
+    ReleaseStgMedium = _ole32.ReleaseStgMedium
+    ReleaseStgMedium.argtypes = [POINTER(tagSTGMEDIUM)]
+    ReleaseStgMedium.restype = None
 
 
 def OleRegEnumFormatEtc(clsid: GUID, dwDirection: int) -> IEnumFORMATETC:
     ppenum = POINTER(IEnumFORMATETC)()
     _OleRegEnumFormatEtc(byref(clsid), dwDirection, byref(ppenum))
     return ppenum  # type: ignore
+
+
+def OleGetClipboard() -> IDataObject:
+    ppdataobj = POINTER(IDataObject)()
+    _OleGetClipboard(byref(ppdataobj))
+    return ppdataobj  # type: ignore
+
+
+def OleSetClipboard(dataobj: Optional[IDataObject]) -> "hints.Hresult":
+    return _OleSetClipboard(dataobj)
+
+
+_T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown)
+
+
+def CreateDataCache(
+    outer: Optional[IUnknown] = None,
+    clsid: Optional[GUID] = None,
+    interface: type[_T_IUnknown] = IUnknown,
+) -> _T_IUnknown:
+    ppv = POINTER(interface)()
+    iid = interface._iid_
+    _CreateDataCache(outer, byref(clsid or GUID()), byref(iid), byref(ppv))
+    return ppv  # type: ignore
+
+
+def SHCreateDataObject(
+    parent_folder: Optional[PIDLIST_ABSOLUTE] = None,
+    cidl: int = 0,
+    apidl: Optional["_Pointer[PIDLIST_ABSOLUTE]"] = None,
+    inner: Optional[IDataObject] = None,
+    interface: type[_T_IUnknown] = IUnknown,
+) -> _T_IUnknown:
+    ppv = POINTER(interface)()
+    riid = interface._iid_
+    _SHCreateDataObject(parent_folder, cidl, apidl, inner, byref(riid), byref(ppv))
+    return ppv  # type: ignore
 
 
 ADVF_NODATA = 1

@@ -1,6 +1,6 @@
 import contextlib
 from collections.abc import Iterator
-from ctypes import POINTER, Structure, WinDLL, byref, c_void_p, sizeof
+from ctypes import POINTER, Structure, WinDLL, byref, c_int, c_void_p, sizeof
 from ctypes.wintypes import (
     BOOL,
     DWORD,
@@ -10,6 +10,7 @@ from ctypes.wintypes import (
     HWND,
     INT,
     LONG,
+    LPCWSTR,
     UINT,
     WORD,
 )
@@ -48,6 +49,22 @@ _DeleteObject.restype = BOOL
 _GdiFlush = _gdi32.GdiFlush
 _GdiFlush.argtypes = []
 _GdiFlush.restype = BOOL
+
+_CreateMetaFileW = _gdi32.CreateMetaFileW
+_CreateMetaFileW.argtypes = [LPCWSTR]
+_CreateMetaFileW.restype = HANDLE
+
+_CloseMetaFile = _gdi32.CloseMetaFile
+_CloseMetaFile.restype = HANDLE
+_CloseMetaFile.argtypes = [HANDLE]
+
+_Rectangle = _gdi32.Rectangle
+_Rectangle.argtypes = [HDC, c_int, c_int, c_int, c_int]
+_Rectangle.restype = BOOL
+
+_GetDeviceCaps = _gdi32.GetDeviceCaps
+_GetDeviceCaps.argtypes = [HDC, c_int]
+_GetDeviceCaps.restype = c_int
 
 
 class BITMAPINFOHEADER(Structure):

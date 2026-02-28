@@ -1,11 +1,9 @@
-import contextlib
 import ctypes
 import os
 import struct
 import tempfile
 import unittest as ut
 from _ctypes import COMError
-from collections.abc import Iterator
 from ctypes import (
     HRESULT,
     POINTER,
@@ -27,7 +25,6 @@ from ctypes.wintypes import (
     INT,
     LONG,
     LPCWSTR,
-    LPVOID,
     UINT,
     ULARGE_INTEGER,
 )
@@ -39,13 +36,17 @@ from comtypes import hresult
 from comtypes.malloc import CoGetMalloc
 from comtypes.stream import WSTRING, IStream, tagSTATSTG
 from comtypes.test.gdi_helper import BI_RGB, _GdiFlush, create_image_rendering_dc
+from comtypes.test.hglobal_helper import (
+    GMEM_FIXED,
+    GMEM_ZEROINIT,
+    global_alloc,
+    global_lock,
+)
 
 comtypes.client.GetModule("portabledeviceapi.dll")
 # The stdole module is generated automatically during the portabledeviceapi
 # module generation.
 import comtypes.gen.stdole as stdole
-
-SIZE_T = c_size_t
 
 STATFLAG_DEFAULT = 0
 STGC_DEFAULT = 0
@@ -312,24 +313,6 @@ class Test_LockRegion_UnlockRegion(ut.TestCase):
 #   https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-istream#methods
 
 
-_kernel32 = WinDLL("kernel32")
-
-_GlobalAlloc = _kernel32.GlobalAlloc
-_GlobalAlloc.argtypes = (UINT, SIZE_T)
-_GlobalAlloc.restype = HGLOBAL
-
-_GlobalFree = _kernel32.GlobalFree
-_GlobalFree.argtypes = (HGLOBAL,)
-_GlobalFree.restype = HGLOBAL
-
-_GlobalLock = _kernel32.GlobalLock
-_GlobalLock.argtypes = (HGLOBAL,)
-_GlobalLock.restype = LPVOID
-
-_GlobalUnlock = _kernel32.GlobalUnlock
-_GlobalUnlock.argtypes = (HGLOBAL,)
-_GlobalUnlock.restype = BOOL
-
 _oleaut32 = WinDLL("oleaut32")
 
 _OleLoadPicture = _oleaut32.OleLoadPicture
@@ -420,31 +403,6 @@ _OleCreatePictureIndirect.restype = HRESULT
 
 # Constants for the type of a picture object
 PICTYPE_BITMAP = 1
-
-GMEM_FIXED = 0x0000
-GMEM_ZEROINIT = 0x0040
-
-
-@contextlib.contextmanager
-def global_alloc(uflags: int, dwbytes: int) -> Iterator[int]:
-    """Context manager to allocate and free a global memory handle."""
-    handle = _GlobalAlloc(uflags, dwbytes)
-    assert handle, "Failed to GlobalAlloc"
-    try:
-        yield handle
-    finally:
-        _GlobalFree(handle)
-
-
-@contextlib.contextmanager
-def global_lock(handle: int) -> Iterator[int]:
-    """Context manager to lock a global memory handle and obtain a pointer."""
-    lp_mem = _GlobalLock(handle)
-    assert lp_mem, "Failed to GlobalLock"
-    try:
-        yield lp_mem
-    finally:
-        _GlobalUnlock(handle)
 
 
 def create_24bit_pixel_data(

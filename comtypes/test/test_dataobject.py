@@ -36,6 +36,7 @@ import comtypes.gen.INKEDLib as inkedlib
 import comtypes.gen.MSHTML as mshtml
 
 _ole32 = OleDLL("ole32")
+
 _OleRun = _ole32.OleRun
 _OleRun.argtypes = [POINTER(IUnknown)]
 
