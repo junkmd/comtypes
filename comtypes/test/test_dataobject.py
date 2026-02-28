@@ -1,6 +1,9 @@
+import contextlib
+import tempfile
 import unittest
 from _ctypes import COMError
 from ctypes import POINTER, OleDLL
+from pathlib import Path
 
 import comtypes.client
 from comtypes import COMObject, IUnknown, hresult
@@ -12,11 +15,15 @@ from comtypes.dataobject import (
     IDataObject,
     tagFORMATETC,
 )
+from comtypes.monikers import CreateFileMoniker
 from comtypes.oleobject import OLECLOSE_NOSAVE, OLECLOSE_SAVEIFDIRTY, IOleObject
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
+with contextlib.redirect_stdout(None):  # supress warnings
+    comtypes.client.GetModule("mshtml.tlb")
 import comtypes.gen.INKEDLib as inkedlib
+import comtypes.gen.MSHTML as mshtml
 
 _ole32 = OleDLL("ole32")
 _OleRun = _ole32.OleRun
@@ -106,6 +113,27 @@ class Test_IAdviseSink(unittest.TestCase):
         self.assertFalse(unreg_sink)
         # Verify notification:
         self.assertEqual(fired_events, [("OnViewChange", DVASPECT_CONTENT, -1)])
+
+    def test_OnRename(self):
+        # `MSHTML.HTMLDocument` supports `SetMoniker` and sends `OnRename` to
+        # registered sinks.
+        ole_obj = comtypes.client.CreateObject(
+            mshtml.HTMLDocument, interface=IOleObject
+        )
+        sink, fired_events = self.create_sink_and_log()
+        conn = ole_obj.Advise(sink)
+        with tempfile.TemporaryDirectory() as t:
+            tmpdir = Path(t)
+            # Create a dummy moniker to represent a new identity for the object.
+            mon = CreateFileMoniker(str(tmpdir / "dummy.html"))
+            # `SetMoniker` notifies the object of its new moniker.
+            # `OLEWHICHMK_OBJFULL` specifies we are providing the full moniker.
+            ole_obj.SetMoniker(3, mon)  # OLEWHICHMK_OBJFULL
+            # Process the notification.
+            comtypes.client.PumpEvents(0.05)
+            ole_obj.Unadvise(conn)
+        self.assertGreater(len(fired_events), 0)
+        self.assertTrue(all(m == "OnRename" for m, _ in fired_events))
 
     def test_OnSave(self):
         # `InkEdit` fires `OnSave` when `Close` with `OLECLOSE_SAVEIFDIRTY`
