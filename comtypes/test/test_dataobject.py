@@ -3,7 +3,14 @@ from ctypes import POINTER, OleDLL
 
 import comtypes.client
 from comtypes import COMObject, IUnknown, hresult
-from comtypes.dataobject import ADVF_PRIMEFIRST, IAdviseSink, IDataObject, tagFORMATETC
+from comtypes.dataobject import (
+    ADVF_PRIMEFIRST,
+    CF_UNICODETEXT,
+    TYMED_HGLOBAL,
+    IAdviseSink,
+    IDataObject,
+    tagFORMATETC,
+)
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -55,10 +62,10 @@ class Test_IAdviseSink(unittest.TestCase):
         # Define the format for data notifications.
         # `CF_UNICODETEXT` is used as InkEdit handles text data.
         fmt = tagFORMATETC(
-            cfFormat=13,  # CF_UNICODETEXT
+            cfFormat=CF_UNICODETEXT,
             dwAspect=DVASPECT_CONTENT,
             lindex=-1,
-            tymed=1,  # TYMED_HGLOBAL
+            tymed=TYMED_HGLOBAL,
         )
         # Establish the advise connection via `IDataObject`.
         conn = data_obj.DAdvise(fmt, ADVF_PRIMEFIRST, sink)
