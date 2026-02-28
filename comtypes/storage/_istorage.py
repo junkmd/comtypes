@@ -168,6 +168,9 @@ class IStorage(IUnknown):
         EnumElements = instancemethod(_EnumElementsHighLevelCaller, None, None)
 
 
+######################################################################
+
+
 IEnumSTATSTG._methods_ = [
     COMMETHOD(
         [],
@@ -290,10 +293,3 @@ IStorage._methods_ = [
         (["in"], c_ulong, "grfStatFlag"),
     ),
 ]
-
-
-# fmt: off
-__known_symbols__ = [
-    'IEnumSTATSTG', 'IStorage', 'tagRemSNB',
-]
-# fmt: on
