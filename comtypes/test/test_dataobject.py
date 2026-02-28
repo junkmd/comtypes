@@ -16,7 +16,12 @@ from comtypes.dataobject import (
     tagFORMATETC,
 )
 from comtypes.monikers import CreateFileMoniker
-from comtypes.oleobject import OLECLOSE_NOSAVE, OLECLOSE_SAVEIFDIRTY, IOleObject
+from comtypes.oleobject import (
+    OLECLOSE_NOSAVE,
+    OLECLOSE_SAVEIFDIRTY,
+    OLEWHICHMK_OBJFULL,
+    IOleObject,
+)
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -128,7 +133,7 @@ class Test_IAdviseSink(unittest.TestCase):
             mon = CreateFileMoniker(str(tmpdir / "dummy.html"))
             # `SetMoniker` notifies the object of its new moniker.
             # `OLEWHICHMK_OBJFULL` specifies we are providing the full moniker.
-            ole_obj.SetMoniker(3, mon)  # OLEWHICHMK_OBJFULL
+            ole_obj.SetMoniker(OLEWHICHMK_OBJFULL, mon)
             # Process the notification.
             comtypes.client.PumpEvents(0.05)
             ole_obj.Unadvise(conn)
