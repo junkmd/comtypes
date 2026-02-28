@@ -4,6 +4,7 @@ import unittest
 
 import comtypes
 import comtypes.client
+from comtypes.monikers import CreateBindCtx
 
 with contextlib.redirect_stdout(None):  # suppress warnings
     comtypes.client.GetModule("msvidctl.dll")
@@ -72,11 +73,19 @@ class Test_Word(unittest.TestCase):
 
 
 class Test_MSVidCtlLib(unittest.TestCase):
+    def is_in_rot(self) -> bool:
+        bctx = CreateBindCtx()
+        rot = bctx.GetRunningObjectTable()
+        return f"!{msvidctl.MSVidCtl._reg_clsid_}" in [
+            m.GetDisplayName(bctx, None) for m in rot.EnumRunning()
+        ]
+
     def test_register_and_revoke(self):
         CLSID_MSVidCtl = msvidctl.MSVidCtl._reg_clsid_
         vidctl = comtypes.client.CreateObject(msvidctl.MSVidCtl)
         with self.assertRaises(WindowsError):
             comtypes.client.GetActiveObject(msvidctl.MSVidCtl)
+        self.assertFalse(self.is_in_rot())
         handle = comtypes.client.RegisterActiveObject(vidctl, msvidctl.MSVidCtl)
         with self.assertRaises(ValueError):
             comtypes.client.GetActiveObject(
@@ -89,9 +98,11 @@ class Test_MSVidCtlLib(unittest.TestCase):
         dynamicobj = comtypes.client.GetActiveObject(CLSID_MSVidCtl, dynamic=True)
         self.assertIsInstance(dynamicobj, comtypes.client.lazybind.Dispatch)
         self.assertEqual(hash(vidctl), hash(dynamicobj))
+        self.assertTrue(self.is_in_rot())
         comtypes.client.RevokeActiveObject(handle)
         with self.assertRaises(WindowsError):
             comtypes.client.GetActiveObject(msvidctl.MSVidCtl)
+        self.assertFalse(self.is_in_rot())
 
 
 if __name__ == "__main__":
