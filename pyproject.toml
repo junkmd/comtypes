@@ -37,6 +37,7 @@ packages = [
     "comtypes.client",
     "comtypes.monikers",
     "comtypes.server",
+    "comtypes.storage",
     "comtypes.tools",
     "comtypes.tools.codegenerator",
     "comtypes.test",

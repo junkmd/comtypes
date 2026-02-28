@@ -9,7 +9,8 @@ from pathlib import Path
 
 import comtypes
 from comtypes.malloc import CoGetMalloc
-from comtypes.storage import WSTRING, IEnumSTATSTG, IStorage, tagSTATSTG
+from comtypes.storage import IEnumSTATSTG, IStorage, tagSTATSTG
+from comtypes.stream import WSTRING
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
