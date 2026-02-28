@@ -11,7 +11,7 @@ from comtypes.dataobject import (
     IDataObject,
     tagFORMATETC,
 )
-from comtypes.oleobject import IOleObject
+from comtypes.oleobject import OLECLOSE_SAVEIFDIRTY, IOleObject
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -118,7 +118,7 @@ class Test_IAdviseSink(unittest.TestCase):
         # Modifying properties sets the dirty flag in most OLE objects.
         ink_edit.Text = "Dirty Content"
         # Trigger save notification by closing with the `SAVEIFDIRTY` option.
-        ole_obj.Close(0)  # OLECLOSE_SAVEIFDIRTY
+        ole_obj.Close(OLECLOSE_SAVEIFDIRTY)
         # Catch the notification.
         comtypes.client.PumpEvents(0.05)
         ole_obj.Unadvise(conn)
