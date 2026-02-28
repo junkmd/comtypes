@@ -113,6 +113,27 @@ def SHParseDisplayName(pszName: str) -> PIDLIST_ABSOLUTE:
     _SHParseDisplayName(pszName, None, byref(pidl), 0, byref(sfgao))
     return pidl
 
+
+def _create_zip_with_dummy_file(
+    zip_filename: str = "test.zip",
+    inner_filename: str = "dummy.txt",
+    content: bytes = b"This is dummy content inside a zip file.",
+):
+    """
+    Creates a temporary directory, a zip file within it, and a dummy file inside the zip.
+    Returns the path to the temporary directory, the full path to the zip file,
+    and the virtual path to the dummy file inside the zip.
+    """
+    temp_dir = tempfile.mkdtemp()
+    zip_path = os.path.join(temp_dir, zip_filename)
+
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(inner_filename, content)
+
+    # Construct the virtual path for the file inside the zip for SHParseDisplayName
+    virtual_file_path = f"{zip_path}\\{inner_filename}"
+    return temp_dir, zip_path, virtual_file_path
+
 def _create_stream_on_hglobal(
     handle: Optional[int] = None, delete_on_release: bool = True
 ) -> IStream:
@@ -590,6 +611,133 @@ class Test_Clipboard(unittest.TestCase):
             with self.assertRaises(COMError) as cm:
                 data_obj_set.SetData(byref(fmt), byref(med), True)
             self.assertEqual(cm.exception.hresult, -2147024882)  # E_OUTOFMEMORY
+
+    def test_clipboard_zip_file_storage(self):
+        """
+        Tests TYMED_ISTORAGE transfer using SHCreateDataObject with PIDL
+        from a virtual file inside a generated ZIP archive.
+        Expected to fail with DV_E_FORMATETC.
+        """
+        with use_ole():
+            temp_dir = None
+            try:
+                # 1. Create a temporary zip file with a dummy file inside
+                temp_dir, zip_path, virtual_file_path = _create_zip_with_dummy_file()
+
+                # 2. Get PIDL for the virtual file path
+                pidl_virtual_file = SHParseDisplayName(virtual_file_path)
+
+                # 3. Create Shell DataObject from the PIDL
+                # pidlFolder (first arg) is None, apidl (third arg) is the PIDL of the item
+                # apidl is a pointer to an array of item IDs, here just one item.
+                apidl_array = (PIDLIST_ABSOLUTE * 1)(pidl_virtual_file)
+                data_obj_set = SHCreateDataObject(None, 1, apidl_array, None, IDataObject)
+
+                # 4. Set to Clipboard
+                OleSetClipboard(data_obj_set)
+
+                # 5. Get from Clipboard
+                data_obj_get = OleGetClipboard()
+
+                # 6. Attempt GetData for CF_FILECONTENTS and TYMED_ISTORAGE
+                # As per handover.md, this is expected to fail with DV_E_FORMATETC
+                cf_file_contents = _RegisterClipboardFormatW("FileContents")
+                fmt = tagFORMATETC(
+                    cfFormat=cf_file_contents,
+                    ptd=None,
+                    dwAspect=DVASPECT_CONTENT,
+                    lindex=-1, # lindex is typically 0 for the first item
+                    tymed=TYMED_ISTORAGE,
+                )
+
+                with self.assertRaises(COMError) as cm:
+                    data_obj_get.GetData(fmt)
+                self.assertEqual(cm.exception.hresult, DV_E_FORMATETC)
+
+            finally:
+                # Cleanup
+                if temp_dir and os.path.exists(temp_dir):
+                    import shutil
+                    shutil.rmtree(temp_dir)
+                OleSetClipboard(None) # Clear clipboard
+
+
+        # @unittest.expectedFailure
+        def test_clipboard_real_file_storage_via_pidl(self):
+            """
+            Tests TYMED_ISTORAGE transfer using a real file (ZIP) and SHCreateDataObject with PIDL.
+            """
+            from ctypes import c_int, create_unicode_buffer
+            from comtypes.dataobject import DATADIR_GET
+    
+            with use_ole():
+                # 1. Create a temporary zip file
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    zip_path = os.path.join(tmpdir, "test_storage.zip")
+                    with zipfile.ZipFile(zip_path, "w") as zf:
+                        zf.writestr("inner_file.txt", "content of inner file")
+                    
+                    # 2. Get PIDL
+                    abs_pidl = SHParseDisplayName(zip_path)
+                    
+                    # Helper functions for PIDL manipulation
+                    _shell32 = ctypes.OleDLL("shell32")
+                    _ILClone = _shell32.ILClone
+                    _ILClone.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILClone.restype = PIDLIST_ABSOLUTE
+                    _ILRemoveLastID = _shell32.ILRemoveLastID
+                    _ILRemoveLastID.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILRemoveLastID.restype = BOOL
+                    _ILFindLastID = _shell32.ILFindLastID
+                    _ILFindLastID.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILFindLastID.restype = PIDLIST_ABSOLUTE
+    
+                    parent_pidl = _ILClone(abs_pidl)
+                    _ILRemoveLastID(parent_pidl)
+                    child_pidl = _ILFindLastID(abs_pidl)
+    
+                    try:
+                        # 3. Create DataObject
+                        apidl = (PIDLIST_ABSOLUTE * 1)(child_pidl)
+                        data_obj_set = SHCreateDataObject(parent_pidl, 1, apidl, None, IDataObject)
+                        
+                        # 4. Set to Clipboard
+                        OleSetClipboard(data_obj_set)
+                        
+                        # 5. Get from Clipboard
+                        data_obj_get = OleGetClipboard()
+                        
+                        # 6. Search for TYMED_ISTORAGE support
+                        enum_fmt = data_obj_get.EnumFormatEtc(DATADIR_GET)
+                        found_format = None
+                        
+                        _user32 = ctypes.WinDLL("user32")
+                        _GetClipboardFormatNameW = _user32.GetClipboardFormatNameW
+                        _GetClipboardFormatNameW.argtypes = [UINT, LPCWSTR, c_int]
+                        _GetClipboardFormatNameW.restype = c_int
+    
+                        formats_log = []
+                        for fmt_etc in enum_fmt:
+                            buf = create_unicode_buffer(256)
+                            _GetClipboardFormatNameW(fmt_etc.cfFormat, buf, 256)
+                            name = buf.value or f"ID:{fmt_etc.cfFormat}"
+                            formats_log.append(f"Format: {name}, Tymed: {fmt_etc.tymed}")
+                            
+                            if fmt_etc.tymed & TYMED_ISTORAGE:
+                                found_format = fmt_etc
+                                break
+                        
+                        if not found_format:
+                            self.fail(f"No format supporting TYMED_ISTORAGE found. Available formats:\n" + "\n".join(formats_log))
+    
+                        # 7. Attempt GetData with the found format
+                        with ensure_releasing_medium(data_obj_get.GetData(found_format)) as med_out:
+                            self.assertEqual(med_out.tymed, TYMED_ISTORAGE)
+    
+                    finally:
+                        _CoTaskMemMemFree(abs_pidl)
+                        _CoTaskMemMemFree(parent_pidl)
+                        OleSetClipboard(None)
 
             # OleSetClipboard(data_obj_set) # This will fail
             # # 7. Verification
