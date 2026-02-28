@@ -1,5 +1,6 @@
 # See also: https://learn.microsoft.com/en-us/windows/win32/com/monikers
 
+from comtypes.monikers import flags  # noqa
 from comtypes.monikers.functions import (  # noqa
     CreateAntiMoniker,
     CreateBindCtx,
