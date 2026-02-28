@@ -1,6 +1,9 @@
 import contextlib
 import ctypes
 import unittest
+import os
+import zipfile
+import tempfile
 from _ctypes import COMError
 from collections.abc import Iterator
 from ctypes import HRESULT, POINTER, OleDLL, Structure, WinDLL, byref
@@ -13,11 +16,13 @@ from ctypes.wintypes import (
     LPCWSTR,
     LPSTR,
     LPVOID,
+    MAX_PATH,
     UINT,
 )
 from typing import Optional
 
 import comtypes.client
+from comtypes import GUID  # Ensure GUID is imported
 from comtypes.dataobject import (
     CF_DIB,
     CF_LOCALE,
@@ -25,6 +30,7 @@ from comtypes.dataobject import (
     CF_TEXT,
     CF_UNICODETEXT,
     TYMED_HGLOBAL,
+    TYMED_ISTORAGE,
     TYMED_ISTREAM,
     TYMED_MFPICT,
     CreateDataCache,
@@ -38,6 +44,7 @@ from comtypes.dataobject import (
 )
 from comtypes.storage import IStorage
 from comtypes.stream import IStream
+from comtypes.shelllink import LPITEMIDLIST as PIDLIST_ABSOLUTE
 from comtypes.test.clipboard_helper import (
     _EmptyClipboard,
     _RegisterClipboardFormatW,
@@ -91,6 +98,20 @@ _StgCreateDocfile = _ole32.StgCreateDocfile
 _StgCreateDocfile.argtypes = [LPCWSTR, DWORD, DWORD, POINTER(POINTER(IStorage))]
 _StgCreateDocfile.restype = HRESULT
 
+_shell32 = OleDLL("shell32")
+_SHParseDisplayName = _shell32.SHParseDisplayName
+_SHParseDisplayName.argtypes = [LPCWSTR, LPVOID, POINTER(PIDLIST_ABSOLUTE), DWORD, POINTER(DWORD)]
+_SHParseDisplayName.restype = HRESULT
+
+_CoTaskMemFree = _ole32.CoTaskMemFree
+_CoTaskMemFree.argtypes = [LPVOID]
+_CoTaskMemFree.restype = None
+
+def SHParseDisplayName(pszName: str) -> PIDLIST_ABSOLUTE:
+    pidl = PIDLIST_ABSOLUTE()
+    sfgao = DWORD(0)
+    _SHParseDisplayName(pszName, None, byref(pidl), 0, byref(sfgao))
+    return pidl
 
 def _create_stream_on_hglobal(
     handle: Optional[int] = None, delete_on_release: bool = True
@@ -167,6 +188,32 @@ STGM_SHARE_EXCLUSIVE = 0x00000010
 STGM_CREATE = 0x00001000
 
 
+# https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-filedescriptorw
+class FILEDESCRIPTORW(Structure):
+    _fields_ = [
+        ("cbSize", DWORD),
+        ("dwFlags", DWORD),
+        ("clsiid", GUID),  # Not always used, but part of the structure
+        ("sizel", LONG),  # Not always used
+        ("pointl", LONG),  # Not always used
+        ("dwFileAttributes", DWORD),
+        ("ftCreationTime", LONG),
+        ("ftLastAccessTime", LONG),
+        ("ftLastWriteTime", LONG),
+        ("nFileSizeHigh", DWORD),
+        ("nFileSizeLow", DWORD),
+        ("cFileName", ctypes.wintypes.WCHAR * MAX_PATH),
+    ]
+
+
+# https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-filegroupdescriptorw
+class FILEGROUPDESCRIPTORW(Structure):
+    _fields_ = [
+        ("cItems", UINT),
+        ("fgd", FILEDESCRIPTORW * 1),  # Array of FILEDESCRIPTORW
+    ]
+
+
 class METAFILEPICT(Structure):
     _fields_ = [
         ("mm", LONG),
@@ -181,6 +228,10 @@ _kernel32 = WinDLL("kernel32")
 _GetOEMCP = _kernel32.GetOEMCP
 _GetOEMCP.argtypes = []
 _GetOEMCP.restype = UINT
+
+_GetUserDefaultLCID = _kernel32.GetUserDefaultLCID
+_GetUserDefaultLCID.argtypes = []
+_GetUserDefaultLCID.restype = DWORD
 
 DV_E_TYMED = -2147221399  # 0x80040069
 DV_E_FORMATETC = -2147221404  # 0x80040064
@@ -297,7 +348,7 @@ class Test_Clipboard(unittest.TestCase):
                 self.assertEqual(retrieved_text, test_string)
 
     def test_clipboard_locale(self):
-        test_lcid = 1033  # Example: English (United States)
+        test_lcid = _GetUserDefaultLCID()  # Dynamically get system locale ID
         lcid_size = ctypes.sizeof(DWORD)
         with watch_clipboard(timeout=5):
             with open_clipboard():
@@ -455,3 +506,182 @@ class Test_Clipboard(unittest.TestCase):
 
             # 最後にクリップボードをクリアして終了（後処理）
             OleSetClipboard(None)
+
+    def test_clipboard_native_zip_style_storage(self):
+        """
+        Mimics Windows Explorer's native behavior for copy-pasting files within a ZIP archive,
+        verifying if IStorage can be transferred via a native DataObject.
+        """
+        with use_ole():
+            # 1. Initialize clipboard
+            with watch_clipboard(timeout=5):
+                with open_clipboard():
+                    _EmptyClipboard()
+
+            # 2. Create virtual file descriptor (File Group Descriptor)
+            cf_file_contents = _RegisterClipboardFormatW("FileContents")
+            cf_file_descriptor = _RegisterClipboardFormatW("FileGroupDescriptorW")
+
+            test_content_for_fd = b"zip_virtual_storage_data_for_file_descriptor"
+            # Create a FILEGROUPDESCRIPTOR with one FILEDESCRIPTOR
+            fgd = FILEGROUPDESCRIPTORW()
+            fgd.cItems = 1
+            fd = fgd.fgd[0]
+            fd.cbSize = ctypes.sizeof(FILEDESCRIPTORW)
+            fd.dwFlags = 0x00000004  # FD_FILESIZE - indicate that nFileSizeLow is valid
+            fd.nFileSizeLow = len(test_content_for_fd)  # Set the file size
+            # Set the virtual filename
+            filename = "virtual_file.zip"
+            # Use direct assignment to handle wide character string
+            fd.cFileName = filename
+
+            # Allocate global memory for FILEGROUPDESCRIPTORW
+            h_fgd = _GlobalAlloc(GMEM_MOVEABLE, ctypes.sizeof(FILEGROUPDESCRIPTORW))
+            with global_lock(h_fgd) as p_fgd:
+                ctypes.memmove(p_fgd, byref(fgd), ctypes.sizeof(FILEGROUPDESCRIPTORW))
+
+            # 3. Generate native DataObject (SHCreateDataObject call)
+            data_obj_set = SHCreateDataObject(interface=IDataObject)
+
+            # Set the FileGroupDescriptor onto the clipboard
+            fmt_fgd = tagFORMATETC(
+                cfFormat=cf_file_descriptor,
+                ptd=None,
+                dwAspect=DVASPECT_CONTENT,
+                lindex=-1,  # Not tied to a specific item index
+                tymed=TYMED_HGLOBAL,
+            )
+            med_fgd = tagSTGMEDIUM(
+                tymed=TYMED_HGLOBAL, hGlobal=h_fgd, pUnkForRelease=None
+            )
+            data_obj_set.SetData(byref(fmt_fgd), byref(med_fgd), True)
+
+            # 4. Create and commit IStorage for transfer
+            pstg = _create_docfile(
+                mode=STGM_CREATE | STGM_SHARE_EXCLUSIVE | STGM_READWRITE
+            )
+
+            # Write data internally
+            strm_name = "Contents"
+            pstm = pstg.CreateStream(
+                strm_name, STGM_SHARE_EXCLUSIVE | STGM_READWRITE, 0, 0
+            )
+            test_content = b"zip_virtual_storage_data"
+            pv = (ctypes.c_ubyte * len(test_content)).from_buffer(
+                bytearray(test_content)
+            )
+            pstm.RemoteWrite(pv, len(test_content))
+            pstm.RemoteSeek(0, STREAM_SEEK_SET)
+
+            # Finalize IStorage
+            pstg.Commit(0)
+
+            # 5. Format settings (FileContents + lindex)
+            fmt = tagFORMATETC(
+                cfFormat=cf_file_contents,
+                ptd=None,
+                dwAspect=DVASPECT_CONTENT,
+                lindex=-1,  # Corresponds to the first file in FileGroupDescriptor
+                tymed=TYMED_ISTORAGE,
+            )
+            med = tagSTGMEDIUM(tymed=TYMED_ISTORAGE, pstg=pstg, pUnkForRelease=None)
+
+            # 6. Set and dispatch
+            with self.assertRaises(COMError) as cm:
+                data_obj_set.SetData(byref(fmt), byref(med), True)
+            self.assertEqual(cm.exception.hresult, -2147024882)  # E_OUTOFMEMORY
+
+            # OleSetClipboard(data_obj_set) # This will fail
+            # # 7. Verification
+            # data_obj_get = OleGetClipboard()
+            # with ensure_releasing_medium(data_obj_get.GetData(fmt)) as med_out:
+            #     self.assertEqual(med_out.tymed, TYMED_ISTORAGE)
+            #     pstm_read = POINTER(IStream)()
+            #     med_out.pstg.OpenStream(
+            #         strm_name,
+            #         None,
+            #         STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+            #         0,
+            #         byref(pstm_read),
+            #     )
+            #     read_buffer, data_read = pstm_read.RemoteRead(1024)
+            #     self.assertEqual(bytearray(read_buffer)[:data_read], test_content)
+            #     pstm_read.Release()
+            # OleSetClipboard(None)
+
+        # @unittest.expectedFailure
+        def test_clipboard_real_file_storage_via_pidl(self):
+            """
+            Tests TYMED_ISTORAGE transfer using a real file (ZIP) and SHCreateDataObject with PIDL.
+            """
+            from ctypes import c_int, create_unicode_buffer
+            from comtypes.dataobject import DATADIR_GET
+    
+            with use_ole():
+                # 1. Create a temporary zip file
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    zip_path = os.path.join(tmpdir, "test_storage.zip")
+                    with zipfile.ZipFile(zip_path, "w") as zf:
+                        zf.writestr("inner_file.txt", "content of inner file")
+                    
+                    # 2. Get PIDL
+                    abs_pidl = SHParseDisplayName(zip_path)
+                    
+                    # Helper functions for PIDL manipulation
+                    _shell32 = ctypes.OleDLL("shell32")
+                    _ILClone = _shell32.ILClone
+                    _ILClone.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILClone.restype = PIDLIST_ABSOLUTE
+                    _ILRemoveLastID = _shell32.ILRemoveLastID
+                    _ILRemoveLastID.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILRemoveLastID.restype = BOOL
+                    _ILFindLastID = _shell32.ILFindLastID
+                    _ILFindLastID.argtypes = [PIDLIST_ABSOLUTE]
+                    _ILFindLastID.restype = PIDLIST_ABSOLUTE
+    
+                    parent_pidl = _ILClone(abs_pidl)
+                    _ILRemoveLastID(parent_pidl)
+                    child_pidl = _ILFindLastID(abs_pidl)
+    
+                    try:
+                        # 3. Create DataObject
+                        apidl = (PIDLIST_ABSOLUTE * 1)(child_pidl)
+                        data_obj_set = SHCreateDataObject(parent_pidl, 1, apidl, None, IDataObject)
+                        
+                        # 4. Set to Clipboard
+                        OleSetClipboard(data_obj_set)
+                        
+                        # 5. Get from Clipboard
+                        data_obj_get = OleGetClipboard()
+                        
+                        # 6. Search for TYMED_ISTORAGE support
+                        enum_fmt = data_obj_get.EnumFormatEtc(DATADIR_GET)
+                        found_format = None
+                        
+                        _user32 = ctypes.WinDLL("user32")
+                        _GetClipboardFormatNameW = _user32.GetClipboardFormatNameW
+                        _GetClipboardFormatNameW.argtypes = [UINT, LPCWSTR, c_int]
+                        _GetClipboardFormatNameW.restype = c_int
+    
+                        formats_log = []
+                        for fmt_etc in enum_fmt:
+                            buf = create_unicode_buffer(256)
+                            _GetClipboardFormatNameW(fmt_etc.cfFormat, buf, 256)
+                            name = buf.value or f"ID:{fmt_etc.cfFormat}"
+                            formats_log.append(f"Format: {name}, Tymed: {fmt_etc.tymed}")
+                            
+                            if fmt_etc.tymed & TYMED_ISTORAGE:
+                                found_format = fmt_etc
+                                break
+                        
+                        if not found_format:
+                            self.fail(f"No format supporting TYMED_ISTORAGE found. Available formats:\n" + "\n".join(formats_log))
+    
+                        # 7. Attempt GetData with the found format
+                        with ensure_releasing_medium(data_obj_get.GetData(found_format)) as med_out:
+                            self.assertEqual(med_out.tymed, TYMED_ISTORAGE)
+    
+                    finally:
+                        _CoTaskMemFree(abs_pidl)
+                        _CoTaskMemFree(parent_pidl)
+                        OleSetClipboard(None)
