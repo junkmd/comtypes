@@ -74,7 +74,42 @@ IEnumOLEVERB._methods_ = [
     ),
 ]
 
-IOleClientSite = IUnknown  # fake the interface
+
+IOleContainer = IUnknown  # fake the interface
+
+
+class IOleClientSite(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-ioleclientsite
+    _iid_ = GUID("{00000118-0000-0000-C000-000000000046}")
+    if TYPE_CHECKING:  # commembers
+
+        def SaveObject(self) -> hints.Hresult: ...
+        def GetMoniker(self, dwAssign: int, dwWhichMoniker: int) -> IMoniker: ...
+        def GetContainer(self) -> IOleContainer: ...
+        def ShowObject(self) -> hints.Hresult: ...
+        def OnShowWindow(self, fShow: bool) -> hints.Hresult: ...
+        def RequestNewObjectLayout(self) -> hints.Hresult: ...
+
+    _methods_ = [
+        COMMETHOD([], HRESULT, "SaveObject"),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "GetMoniker",
+            (["in"], DWORD, "dwAssign"),
+            (["in"], DWORD, "dwWhichMoniker"),
+            (["out"], POINTER(POINTER(IMoniker)), "ppmk"),
+        ),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "GetContainer",
+            (["out"], POINTER(POINTER(IOleContainer)), "ppContainer"),
+        ),
+        COMMETHOD([], HRESULT, "ShowObject"),
+        COMMETHOD([], HRESULT, "OnShowWindow", (["in"], BOOL, "fShow")),
+        COMMETHOD([], HRESULT, "RequestNewObjectLayout"),
+    ]
 
 
 class IOleObject(IUnknown):

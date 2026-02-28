@@ -1,19 +1,26 @@
 import unittest
 import winreg
+from _ctypes import COMError
 from ctypes import HRESULT, POINTER, OleDLL, c_void_p, create_unicode_buffer
 from ctypes.wintypes import LPCWSTR as PCWSTR
 from ctypes.wintypes import LPWSTR as PWSTR
 from ctypes.wintypes import UINT
 
-from comtypes import GUID, hresult
+import comtypes.client
+from comtypes import GUID, COMObject, hresult
 from comtypes.oleobject import (
     MF_ENABLED,
     OLEIVERB_PRIMARY,
     OLEOBJ_E_NOVERBS,
     OLEVERBATTRIB_ONCONTAINERMENU,
     IEnumOLEVERB,
+    IOleClientSite,
+    IOleObject,
     OleRegEnumVerbs,
 )
+
+comtypes.client.GetModule("inked.dll")
+import comtypes.gen.INKEDLib as inkedlib
 
 _shlwapi = OleDLL("shlwapi")
 
@@ -78,6 +85,53 @@ class Test_IEnumOLEVERB(unittest.TestCase):
             },
             {expected_primary, expected_rename},
         )
+
+
+def create_site_and_log() -> tuple[IOleClientSite, list]:
+    called_methods = []
+
+    class ClientSite(COMObject):
+        _com_interfaces_ = [IOleClientSite]
+
+        def SaveObject(self):
+            called_methods.append(("SaveObject",))
+            return hresult.E_NOTIMPL
+
+        def GetMoniker(self, dwAssign, dwWhichMoniker):
+            called_methods.append(("GetMoniker", dwAssign, dwWhichMoniker))
+            return hresult.E_NOTIMPL
+
+        def GetContainer(self):
+            called_methods.append(("GetContainer",))
+            return hresult.E_NOTIMPL
+
+        def ShowObject(self):
+            called_methods.append(("ShowObject",))
+            return hresult.E_NOTIMPL
+
+        def OnShowWindow(self, fShow):
+            called_methods.append(("OnShowWindow", fShow))
+            return hresult.E_NOTIMPL
+
+        def RequestNewObjectLayout(self):
+            called_methods.append(("RequestNewObjectLayout",))
+            return hresult.E_NOTIMPL
+
+    return ClientSite().QueryInterface(IOleClientSite), called_methods
+
+
+class Test_OleObject(unittest.TestCase):
+    def test_GetClientSite_SetClientSite(self):
+        site, _ = create_site_and_log()
+        ole_obj = comtypes.client.CreateObject(inkedlib.InkEdit, interface=IOleObject)
+        # For an un-embedded object, this typically returns `E_FAIL`.
+        with self.assertRaises(COMError) as cm:
+            ole_obj.GetClientSite()
+        self.assertEqual(cm.exception.hresult, hresult.E_FAIL)
+        ole_obj.SetClientSite(site)
+        # Verify that `GetClientSite` returns the site we just set.
+        self.assertEqual(site, ole_obj.GetClientSite())
+        comtypes.client.PumpEvents(0.05)
 
 
 if __name__ == "__main__":
