@@ -161,6 +161,11 @@ class Test_KnownSymbols(ut.TestCase):
 
         self._doit(comtypes.storage)
 
+    def test_symbols_in_comtypes_lockbytes(self):
+        import comtypes.lockbytes
+
+        self._doit(comtypes.lockbytes)
+
     def test_symbols_in_comtypes_stream(self):
         import comtypes.stream
 
