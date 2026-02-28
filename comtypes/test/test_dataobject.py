@@ -3,7 +3,7 @@ from ctypes import POINTER, OleDLL
 
 import comtypes.client
 from comtypes import COMObject, IUnknown, hresult
-from comtypes.dataobject import ADVF_PRIMEFIRST, IAdviseSink
+from comtypes.dataobject import ADVF_PRIMEFIRST, IAdviseSink, IDataObject, tagFORMATETC
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -43,6 +43,32 @@ class Test_IAdviseSink(unittest.TestCase):
                 return hresult.S_OK
 
         return AdviseSink().QueryInterface(IAdviseSink), eventlog
+
+    def test_OnDataChange(self):
+        # `InkEdit` is a reliable object for data change notifications.
+        ink_edit = comtypes.client.CreateObject(
+            inkedlib.InkEdit, interface=inkedlib.IInkEdit
+        )
+        _OleRun(ink_edit)
+        data_obj = ink_edit.QueryInterface(IDataObject)
+        sink, fired_events = self.create_sink_and_log()
+        # Define the format for data notifications.
+        # `CF_UNICODETEXT` is used as InkEdit handles text data.
+        fmt = tagFORMATETC(
+            cfFormat=13,  # CF_UNICODETEXT
+            dwAspect=DVASPECT_CONTENT,
+            lindex=-1,
+            tymed=1,  # TYMED_HGLOBAL
+        )
+        # Establish the advise connection via `IDataObject`.
+        conn = data_obj.DAdvise(fmt, ADVF_PRIMEFIRST, sink)
+        # Trigger data change by modifying text.
+        ink_edit.Text = "Changed"
+        # Process the notification.
+        comtypes.client.PumpEvents(0.05)
+        data_obj.DUnadvise(conn)
+        self.assertGreater(len(fired_events), 0)
+        self.assertTrue(all(m == "OnDataChange" for (m, _, _) in fired_events))
 
     def test_OnViewChange(self):
         ink_edit = comtypes.client.CreateObject(
