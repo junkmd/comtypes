@@ -56,36 +56,68 @@ class Test_IEnumFORMATETC(unittest.TestCase):
         self.assert_formatetc(clone[0], CF_METAFILEPICT, ADVF_NODATA, -1, TYMED_MFPICT)
 
 
+def create_sink_and_log() -> tuple[IAdviseSink, list]:
+    eventlog = []
+
+    class AdviseSink(COMObject):
+        _com_interfaces_ = [IAdviseSink]
+
+        def OnDataChange(self, pFormatetc, pStgmed):
+            eventlog.append(("OnDataChange", pFormatetc, pStgmed))
+            return hresult.S_OK
+
+        def OnViewChange(self, dwAspect, lindex):
+            eventlog.append(("OnViewChange", dwAspect, lindex))
+            return hresult.S_OK
+
+        def OnRename(self, pmk):
+            eventlog.append(("OnRename", pmk))
+            return hresult.S_OK
+
+        def OnSave(self):
+            eventlog.append(("OnSave",))
+            return hresult.S_OK
+
+        def OnClose(self):
+            eventlog.append(("OnClose",))
+            return hresult.S_OK
+
+    return AdviseSink().QueryInterface(IAdviseSink), eventlog
+
+
+class Test_IEnumSTATDATA(unittest.TestCase):
+    def assert_stat(self, stat, fmt, advf, sink, conn) -> None:
+        self.assertEqual(stat.formatetc.cfFormat, fmt.cfFormat)
+        self.assertEqual(stat.formatetc.dwAspect, fmt.dwAspect)
+        self.assertEqual(stat.formatetc.lindex, fmt.lindex)
+        self.assertEqual(stat.formatetc.tymed, fmt.tymed)
+        self.assertEqual(stat.advf, advf)
+        self.assertEqual(stat.pAdvSink, sink)
+        self.assertEqual(stat.dwConnection, conn)
+
+    def test_iterator(self):
+        data_obj = comtypes.client.CreateObject(inkedlib.InkEdit, interface=IDataObject)
+        sink, _ = create_sink_and_log()
+        fmt = tagFORMATETC(
+            cfFormat=CF_UNICODETEXT,
+            dwAspect=DVASPECT_CONTENT,
+            lindex=-1,
+            tymed=TYMED_HGLOBAL,
+        )
+        with self.assertRaises(COMError) as cm:
+            data_obj.EnumDAdvise()
+        self.assertEqual(cm.exception.hresult, hresult.E_FAIL)
+        # Establish a connection to ensure the enumerator is not empty.
+        conn = data_obj.DAdvise(fmt, 0, sink)
+        enum = data_obj.EnumDAdvise()
+        (stat_iter,) = [s for s in enum]
+        self.assert_stat(stat_iter, fmt, 0, sink, conn)
+        clone = enum.Clone()
+        self.assert_stat(clone[0], fmt, 0, sink, conn)
+        data_obj.DUnadvise(conn)
+
+
 class Test_IAdviseSink(unittest.TestCase):
-    @classmethod
-    def create_sink_and_log(cls) -> tuple[IAdviseSink, list]:
-        eventlog = []
-
-        class AdviseSink(COMObject):
-            _com_interfaces_ = [IAdviseSink]
-
-            def OnDataChange(self, pFormatetc, pStgmed):
-                eventlog.append(("OnDataChange", pFormatetc, pStgmed))
-                return hresult.S_OK
-
-            def OnViewChange(self, dwAspect, lindex):
-                eventlog.append(("OnViewChange", dwAspect, lindex))
-                return hresult.S_OK
-
-            def OnRename(self, pmk):
-                eventlog.append(("OnRename", pmk))
-                return hresult.S_OK
-
-            def OnSave(self):
-                eventlog.append(("OnSave",))
-                return hresult.S_OK
-
-            def OnClose(self):
-                eventlog.append(("OnClose",))
-                return hresult.S_OK
-
-        return AdviseSink().QueryInterface(IAdviseSink), eventlog
-
     def test_OnDataChange(self):
         # `InkEdit` is a reliable object for data change notifications.
         ink_edit = comtypes.client.CreateObject(
@@ -93,7 +125,7 @@ class Test_IAdviseSink(unittest.TestCase):
         )
         _OleRun(ink_edit)
         data_obj = ink_edit.QueryInterface(IDataObject)
-        sink, fired_events = self.create_sink_and_log()
+        sink, fired_events = create_sink_and_log()
         # Define the format for data notifications.
         # `CF_UNICODETEXT` is used as InkEdit handles text data.
         fmt = tagFORMATETC(
@@ -121,7 +153,7 @@ class Test_IAdviseSink(unittest.TestCase):
         ink_edit.Text = ""
         ink_edit.BackColor = 0xFFFFFF
         vo = ink_edit.QueryInterface(IViewObject)
-        sink, fired_events = self.create_sink_and_log()
+        sink, fired_events = create_sink_and_log()
         # Setup Sink
         vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, sink)
         # Verify registration
@@ -146,7 +178,7 @@ class Test_IAdviseSink(unittest.TestCase):
         ole_obj = comtypes.client.CreateObject(
             mshtml.HTMLDocument, interface=IOleObject
         )
-        sink, fired_events = self.create_sink_and_log()
+        sink, fired_events = create_sink_and_log()
         conn = ole_obj.Advise(sink)
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
@@ -168,7 +200,7 @@ class Test_IAdviseSink(unittest.TestCase):
             inkedlib.InkEdit, interface=inkedlib.IInkEdit
         )
         ole_obj = ink_edit.QueryInterface(IOleObject)
-        sink, fired_events = self.create_sink_and_log()
+        sink, fired_events = create_sink_and_log()
         conn = ole_obj.Advise(sink)
         # Modifying properties sets the dirty flag in most OLE objects.
         ink_edit.Text = "Dirty Content"
@@ -184,7 +216,7 @@ class Test_IAdviseSink(unittest.TestCase):
         # fires `OnClose` when transitioned from running to loaded state.
         # OLE notifications are usually managed via `IOleObject`.
         ole_obj = comtypes.client.CreateObject("Paint.Picture", interface=IOleObject)
-        sink, fired_events = self.create_sink_and_log()
+        sink, fired_events = create_sink_and_log()
         conn = ole_obj.Advise(sink)
         # Calling `Close` triggers the shutdown sequence of the OLE object.
         # `OLECLOSE_NOSAVE` ensures we don't get blocked by UI prompts.
