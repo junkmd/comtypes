@@ -13,7 +13,7 @@ from ctypes.wintypes import (
 )
 from ctypes.wintypes import HANDLE as HMETAFILEPICT
 from ctypes.wintypes import WORD as CLIPFORMAT
-from typing import TYPE_CHECKING, Optional, TypeVar
+from typing import TYPE_CHECKING, Literal, Optional, TypeVar
 from typing import Union as _UnionT
 
 from comtypes import COMMETHOD, GUID, IUnknown
@@ -302,6 +302,53 @@ class IDataObject(IUnknown):
     ]
 
 
+class IDataAdviseHolder(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-idataadviseholder
+    _iid_ = GUID("{00000110-0000-0000-C000-000000000046}")
+    if TYPE_CHECKING:  # commembers
+
+        def Advise(
+            self,
+            pDataObject: IDataObject,
+            pformatetc: tagFORMATETC,
+            advf: int,
+            pAdvSink: IAdviseSink,
+        ) -> int: ...
+        def Unadvise(self, dwConnection: int) -> hints.Hresult: ...
+        def EnumAdvise(self) -> IEnumSTATDATA: ...
+        def SendOnDataChange(
+            self, pDataObject: IDataObject, dwReserved: Literal[0], advf: int
+        ) -> hints.Hresult: ...
+
+    _methods_ = [
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Advise",
+            (["in"], POINTER(IDataObject), "pDataObject"),
+            (["in"], POINTER(tagFORMATETC), "pFetc"),
+            (["in"], DWORD, "advf"),
+            (["in"], POINTER(IAdviseSink), "pAdvSink"),
+            (["out"], POINTER(DWORD), "pdwConnection"),
+        ),
+        COMMETHOD([], HRESULT, "Unadvise", (["in"], DWORD, "dwConnection")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "EnumAdvise",
+            (["out"], POINTER(POINTER(IEnumSTATDATA)), "ppenumAdvise"),
+        ),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "SendOnDataChange",
+            (["in"], POINTER(IDataObject), "pDataObject"),
+            (["in"], DWORD, "dwReserved"),
+            (["in"], DWORD, "advf"),
+        ),
+    ]
+
+
 _ole32 = OleDLL("ole32")
 
 _OleRegEnumFormatEtc = _ole32.OleRegEnumFormatEtc
@@ -348,6 +395,10 @@ else:
     ReleaseStgMedium.argtypes = [POINTER(tagSTGMEDIUM)]
     ReleaseStgMedium.restype = None
 
+_CreateDataAdviseHolder = _ole32.CreateDataAdviseHolder
+_CreateDataAdviseHolder.argtypes = [POINTER(POINTER(IDataAdviseHolder))]
+_CreateDataAdviseHolder.restype = HRESULT
+
 
 def OleRegEnumFormatEtc(clsid: GUID, dwDirection: int) -> IEnumFORMATETC:
     ppenum = POINTER(IEnumFORMATETC)()
@@ -389,6 +440,12 @@ def SHCreateDataObject(
     ppv = POINTER(interface)()
     riid = interface._iid_
     _SHCreateDataObject(parent_folder, cidl, apidl, inner, byref(riid), byref(ppv))
+    return ppv  # type: ignore
+
+
+def CreateDataAdviseHolder() -> IDataAdviseHolder:
+    ppv = POINTER(IDataAdviseHolder)()
+    _CreateDataAdviseHolder(byref(ppv))
     return ppv  # type: ignore
 
 

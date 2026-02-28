@@ -15,6 +15,7 @@ from comtypes.dataobject import (
     DATADIR_GET,
     TYMED_HGLOBAL,
     TYMED_MFPICT,
+    CreateDataAdviseHolder,
     IAdviseSink,
     IDataObject,
     OleRegEnumFormatEtc,
@@ -242,3 +243,25 @@ class Test_IAdviseSink(unittest.TestCase):
             ),
         )
         self.assertEqual(fired_events, [("OnClose",)])
+
+
+class Test_IDataAdviseHolder(unittest.TestCase):
+    def test_EnumAdvise(self):
+        holder = CreateDataAdviseHolder()
+        ink_edit = comtypes.client.CreateObject(inkedlib.InkEdit)
+        data_obj = ink_edit.QueryInterface(IDataObject)
+        sink, _ = create_sink_and_log()
+        fmt = tagFORMATETC(
+            cfFormat=CF_UNICODETEXT,
+            dwAspect=DVASPECT_CONTENT,
+            lindex=-1,
+            tymed=TYMED_HGLOBAL,
+        )
+        # Establish a connection to ensure the enumerator is not empty.
+        conn = holder.Advise(data_obj, fmt, 0, sink)
+        enum = holder.EnumAdvise()
+        stats = list(enum)
+        self.assertEqual(len(stats), 1)
+        self.assertEqual(stats[0].dwConnection, conn)
+        self.assertEqual(stats[0].pAdvSink, sink)
+        holder.Unadvise(conn)

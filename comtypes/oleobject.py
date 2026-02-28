@@ -1,4 +1,4 @@
-from ctypes import HRESULT, POINTER, OleDLL, Structure, byref
+from ctypes import HRESULT, POINTER, OleDLL, Structure, byref, c_ulong
 from ctypes import c_wchar_p as LPCOLESTR
 from ctypes import c_wchar_p as LPOLESTR
 from ctypes.wintypes import BOOL, DWORD, HWND, LONG, MSG, RECT, SIZEL, ULONG
@@ -7,13 +7,13 @@ from typing import Union as _UnionT
 
 from comtypes import COMMETHOD, GUID, IUnknown
 from comtypes.dataobject import IAdviseSink, IDataObject, IEnumSTATDATA
-from comtypes.monikers import IMoniker
+from comtypes.monikers import IBindCtx, IMoniker
 from comtypes.viewobject import tagLOGPALETTE
 
 if TYPE_CHECKING:
     from ctypes import _CArgObject, _Pointer
 
-    from comtypes import hints  # type: ignore
+    from comtypes import hints  # type: ignore # noqa
 
 
 class tagOLEVERB(Structure):
@@ -75,7 +75,97 @@ IEnumOLEVERB._methods_ = [
 ]
 
 
-IOleContainer = IUnknown  # fake the interface
+class IEnumUnknown(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ienumunknown
+    _iid_ = GUID("{00000100-0000-0000-C000-000000000046}")
+
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> IUnknown:
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> IUnknown:
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise IndexError(index)
+
+    if TYPE_CHECKING:  # commembers
+
+        def Next(self, celt: int) -> tuple[IUnknown, int]: ...
+        def Skip(self, celt: int) -> hints.Hresult: ...
+        def Reset(self) -> hints.Hresult: ...
+        def Clone(self) -> "IEnumUnknown": ...
+
+
+IEnumUnknown._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Next",
+        (["in"], c_ulong, "celt"),
+        (["out"], POINTER(POINTER(IUnknown)), "rgelt"),
+        (["out"], POINTER(c_ulong), "pceltFetched"),
+    ),
+    COMMETHOD([], HRESULT, "Skip", (["in"], c_ulong, "celt")),
+    COMMETHOD([], HRESULT, "Reset"),
+    COMMETHOD(
+        [], HRESULT, "Clone", (["out"], POINTER(POINTER(IEnumUnknown)), "ppEnum")
+    ),
+]
+
+
+class IParseDisplayName(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-iparsedisplayname
+    _iid_ = GUID("{0000011A-0000-0000-C000-000000000046}")
+    if TYPE_CHECKING:  # commembers
+
+        def ParseDisplayName(
+            self, pbc: IBindCtx, pszDisplayName: str
+        ) -> tuple[int, IMoniker]: ...
+
+    _methods_ = [
+        COMMETHOD(
+            [],
+            HRESULT,
+            "ParseDisplayName",
+            (["in"], POINTER(IBindCtx), "pbc"),
+            (["in"], LPOLESTR, "pszDisplayName"),
+            (["out"], POINTER(ULONG), "pchEaten"),
+            (["out"], POINTER(POINTER(IMoniker)), "ppmkOut"),
+        ),
+    ]
+
+
+class IOleContainer(IParseDisplayName):
+    # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-iolecontainer
+    _iid_ = GUID("{0000011B-0000-0000-C000-000000000046}")
+    if TYPE_CHECKING:  # commembers
+
+        def EnumObjects(self, grfFlags: int) -> IEnumUnknown: ...
+        def LockContainer(self, fLock: bool) -> hints.Hresult: ...
+
+    _methods_ = [
+        COMMETHOD(
+            [],
+            HRESULT,
+            "EnumObjects",
+            (["in"], DWORD, "grfFlags"),
+            (["out"], POINTER(POINTER(IEnumUnknown)), "ppenum"),
+        ),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "LockContainer",
+            (["in"], BOOL, "fLock"),
+        ),
+    ]
 
 
 class IOleClientSite(IUnknown):
@@ -276,11 +366,49 @@ class IOleObject(IUnknown):
     ]
 
 
+class IOleAdviseHolder(IUnknown):
+    """Interface for the OLE advise holder which manages advisory connections."""
+
+    _iid_ = GUID("{00000110-0000-0000-C000-000000000046}")
+    if TYPE_CHECKING:  # commembers
+
+        def Advise(self, pAdvSink: IAdviseSink) -> int: ...
+        def Unadvise(self, dwConnection: int) -> hints.Hresult: ...
+        def EnumAdvise(self) -> IEnumSTATDATA: ...
+        def SendOnRename(self, pmk: IMoniker) -> hints.Hresult: ...
+        def SendOnSave(self) -> hints.Hresult: ...
+        def SendOnClose(self) -> hints.Hresult: ...
+
+    _methods_ = [
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Advise",
+            (["in"], POINTER(IAdviseSink), "pAdvSink"),
+            (["out"], POINTER(DWORD), "pdwConnection"),
+        ),
+        COMMETHOD([], HRESULT, "Unadvise", (["in"], DWORD, "dwConnection")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "EnumAdvise",
+            (["out"], POINTER(POINTER(IEnumSTATDATA)), "ppenumAdvise"),
+        ),
+        COMMETHOD([], HRESULT, "SendOnRename", (["in"], POINTER(IMoniker), "pmk")),
+        COMMETHOD([], HRESULT, "SendOnSave"),
+        COMMETHOD([], HRESULT, "SendOnClose"),
+    ]
+
+
 _ole32 = OleDLL("ole32")
 
 _OleRegEnumVerbs = _ole32.OleRegEnumVerbs
 _OleRegEnumVerbs.argtypes = [POINTER(GUID), POINTER(POINTER(IEnumOLEVERB))]
 _OleRegEnumVerbs.restype = HRESULT
+
+_CreateOleAdviseHolder = _ole32.CreateOleAdviseHolder
+_CreateOleAdviseHolder.argtypes = [POINTER(POINTER(IOleAdviseHolder))]
+_CreateOleAdviseHolder.restype = HRESULT
 
 
 def OleRegEnumVerbs(clsid: GUID) -> IEnumOLEVERB:
@@ -288,6 +416,13 @@ def OleRegEnumVerbs(clsid: GUID) -> IEnumOLEVERB:
     # https://learn.microsoft.com/en-us/windows/win32/api/ole2/nf-ole2-oleregenumverbs
     ppv = POINTER(IEnumOLEVERB)()
     _OleRegEnumVerbs(byref(clsid), byref(ppv))
+    return ppv  # type: ignore
+
+
+def CreateOleAdviseHolder() -> IOleAdviseHolder:
+    """Creates a standard OLE advise holder object."""
+    ppv = POINTER(IOleAdviseHolder)()
+    _CreateOleAdviseHolder(byref(ppv))
     return ppv  # type: ignore
 
 
@@ -299,6 +434,12 @@ OLEWHICHMK_CONTAINER = 1
 OLEWHICHMK_OBJREL = 2
 OLEWHICHMK_OBJFULL = 3
 
+OLECONTF_EMBEDDINGS = 1
+OLECONTF_LINKS = 2
+OLECONTF_OTHERS = 4
+OLECONTF_ONLYUSER = 8
+OLECONTF_ONLYIFRUNNING = 16
+
 OLEIVERB_PRIMARY = 0
 OLEIVERB_SHOW = -1
 OLEIVERB_OPEN = -2
@@ -307,6 +448,15 @@ OLEIVERB_UIACTIVATE = -4
 OLEIVERB_INPLACEACTIVATE = -5
 OLEIVERB_DISCARDUNDOSTATE = -6
 OLEIVERB_PROPERTIES = -7
+
+OLEGETMONIKER_ONLYIFTHERE = 1
+OLEGETMONIKER_FORCEASSIGN = 2
+OLEGETMONIKER_UNASSIGN = 3
+OLEGETMONIKER_TEMPFORUSER = 4
+
+USERCLASSTYPE_FULL = 1
+USERCLASSTYPE_SHORT = 2
+USERCLASSTYPE_APPNAME = 3
 
 OLEVERBATTRIB_NEVERDIRTIES = 1
 OLEVERBATTRIB_ONCONTAINERMENU = 2
