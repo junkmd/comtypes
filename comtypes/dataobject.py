@@ -1,14 +1,15 @@
-from ctypes import POINTER, Structure, c_ubyte, c_ulong, c_ushort
+from ctypes import POINTER, Structure
+from ctypes.wintypes import BYTE, DWORD, WORD
 
 
 class tagDVTARGETDEVICE(Structure):
     _fields_ = [
-        ("tdSize", c_ulong),
-        ("tdDriverNameOffset", c_ushort),
-        ("tdDeviceNameOffset", c_ushort),
-        ("tdPortNameOffset", c_ushort),
-        ("tdExtDevmodeOffset", c_ushort),
-        ("tdData", POINTER(c_ubyte)),
+        ("tdSize", DWORD),
+        ("tdDriverNameOffset", WORD),
+        ("tdDeviceNameOffset", WORD),
+        ("tdPortNameOffset", WORD),
+        ("tdExtDevmodeOffset", WORD),
+        ("tdData", POINTER(BYTE)),
     ]
 
 
