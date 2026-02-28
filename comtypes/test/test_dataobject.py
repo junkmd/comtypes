@@ -1,4 +1,5 @@
 import unittest
+from _ctypes import COMError
 from ctypes import POINTER, OleDLL
 
 import comtypes.client
@@ -11,7 +12,7 @@ from comtypes.dataobject import (
     IDataObject,
     tagFORMATETC,
 )
-from comtypes.oleobject import OLECLOSE_SAVEIFDIRTY, IOleObject
+from comtypes.oleobject import OLECLOSE_NOSAVE, OLECLOSE_SAVEIFDIRTY, IOleObject
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -123,3 +124,34 @@ class Test_IAdviseSink(unittest.TestCase):
         comtypes.client.PumpEvents(0.05)
         ole_obj.Unadvise(conn)
         self.assertEqual(fired_events, [("OnSave",)])
+
+    def test_OnClose(self):
+        # `Paint.Picture` is a standard Windows OLE object that typically
+        # fires `OnClose` when transitioned from running to loaded state.
+        # OLE notifications are usually managed via `IOleObject`.
+        ole_obj = comtypes.client.CreateObject("Paint.Picture", interface=IOleObject)
+        sink, fired_events = self.create_sink_and_log()
+        conn = ole_obj.Advise(sink)
+        # Calling `Close` triggers the shutdown sequence of the OLE object.
+        # `OLECLOSE_NOSAVE` ensures we don't get blocked by UI prompts.
+        ole_obj.Close(OLECLOSE_NOSAVE)
+        # Process the notification.
+        comtypes.client.PumpEvents(0.05)
+        # `Close` transitions the OLE object to the loaded state and may shut
+        # down the server. This invalidates the advisory connection, so
+        # `Unadvise` fails as it is already terminated.
+        with self.assertRaises(COMError) as cm:
+            ole_obj.Unadvise(conn)
+        # Closing an out-of-process server like `Paint` can result in error,
+        # depending on whether the interface stub or the RPC channel is cleared
+        # first.
+        self.assertIn(
+            cm.exception.hresult,
+            (
+                hresult.RPC_S_SERVER_UNAVAILABLE,
+                hresult.RPC_S_CALL_FAILED,
+                hresult.RPC_S_UNKNOWN_IF,
+                hresult.RPC_E_DISCONNECTED,
+            ),
+        )
+        self.assertEqual(fired_events, [("OnClose",)])
