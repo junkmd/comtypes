@@ -6,7 +6,13 @@ from ctypes.wintypes import LPWSTR as PWSTR
 from ctypes.wintypes import UINT
 
 from comtypes import GUID
-from comtypes.oleobject import IEnumOLEVERB, OleRegEnumVerbs
+from comtypes.oleobject import (
+    MF_ENABLED,
+    OLEIVERB_PRIMARY,
+    OLEVERBATTRIB_ONCONTAINERMENU,
+    IEnumOLEVERB,
+    OleRegEnumVerbs,
+)
 
 _shlwapi = OleDLL("shlwapi")
 
@@ -38,8 +44,19 @@ class Test_IEnumOLEVERB(unittest.TestCase):
         CLSID_Package = GUID.from_progid("Package")
         enum = OleRegEnumVerbs(CLSID_Package)
         # Verify the iterator protocol by collecting all verbs.
-        expected_primary = (0, get_localized_verb_name(CLSID_Package, 0), 0, 2)
-        expected_rename = (1, get_localized_verb_name(CLSID_Package, 1), 0, 2)
+        VERB_RENAME = 1
+        expected_primary = (
+            OLEIVERB_PRIMARY,
+            get_localized_verb_name(CLSID_Package, OLEIVERB_PRIMARY),
+            MF_ENABLED,
+            OLEVERBATTRIB_ONCONTAINERMENU,
+        )
+        expected_rename = (
+            VERB_RENAME,
+            get_localized_verb_name(CLSID_Package, VERB_RENAME),
+            MF_ENABLED,
+            OLEVERBATTRIB_ONCONTAINERMENU,
+        )
         self.assertEqual(
             {(o.lVerb, o.lpszVerbName, o.fuFlags, o.grfAttribs) for o in enum},
             {expected_primary, expected_rename},
