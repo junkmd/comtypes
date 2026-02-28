@@ -6,14 +6,15 @@ from pathlib import Path
 from comtypes import GUID, CoCreateInstance, IPersist, hresult, persist, shelllink
 from comtypes.automation import VARIANT
 from comtypes.storage import CreateStreamOnHGlobal, StgCreateDocfile
+from comtypes.storage.flags import (
+    STGM_CREATE,
+    STGM_READWRITE,
+    STGM_SHARE_EXCLUSIVE,
+    STREAM_SEEK_SET,
+)
 from comtypes.test.find_memleak import find_memleak
 
 CLSID_ShellLink = GUID("{00021401-0000-0000-C000-000000000046}")
-STGC_DEFAULT = 0
-STREAM_SEEK_SET = 0
-STGM_CREATE = 0x00001000
-STGM_READWRITE = 0x00000002
-STGM_SHARE_EXCLUSIVE = 0x00000010
 
 
 class Test_IPersist(ut.TestCase):

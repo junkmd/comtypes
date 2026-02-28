@@ -10,28 +10,27 @@ from pathlib import Path
 import comtypes
 from comtypes.malloc import CoGetMalloc
 from comtypes.storage import IEnumSTATSTG, IStorage, StgCreateDocfile, tagSTATSTG
+from comtypes.storage.flags import (
+    STATFLAG_DEFAULT,
+    STATFLAG_NONAME,
+    STGC_DEFAULT,
+    STGM_CREATE,
+    STGM_DELETEONRELEASE,
+    STGM_DIRECT,
+    STGM_READ,
+    STGM_READWRITE,
+    STGM_SHARE_EXCLUSIVE,
+    STGM_TRANSACTED,
+    STGMOVE_MOVE,
+    STGTY_STORAGE,
+    STREAM_SEEK_SET,
+)
 from comtypes.stream import WSTRING
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
     SystemTimeToFileTime,
 )
-
-STGTY_STORAGE = 1
-
-STATFLAG_DEFAULT = 0
-STATFLAG_NONAME = 1
-
-STGC_DEFAULT = 0
-STGM_CREATE = 0x00001000
-STGM_DIRECT = 0x00000000
-STGM_DELETEONRELEASE = 0x04000000
-STGM_READ = 0x00000000
-STGM_READWRITE = 0x00000002
-STGM_SHARE_EXCLUSIVE = 0x00000010
-STGM_TRANSACTED = 0x00010000
-STGMOVE_MOVE = 0
-STREAM_SEEK_SET = 0
 
 STG_E_PATHNOTFOUND = -2147287038
 STG_E_INVALIDFLAG = -2147286785
