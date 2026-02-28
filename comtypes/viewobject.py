@@ -14,6 +14,7 @@ from ctypes import (
 from ctypes.wintypes import _RECTL, HDC, SIZEL, tagPOINT, tagRECT
 
 from comtypes import COMMETHOD, GUID, IUnknown
+from comtypes.dataobject import tagDVTARGETDEVICE
 
 X64_PYTHON = sizeof(POINTER(c_int)) * 8 == 64
 
@@ -45,17 +46,6 @@ if X64_PYTHON:
 else:
     assert sizeof(tagLOGPALETTE) == 8, sizeof(tagLOGPALETTE)
 assert alignment(tagLOGPALETTE) == 2, alignment(tagLOGPALETTE)
-
-
-class tagDVTARGETDEVICE(Structure):
-    _fields_ = [
-        ("tdSize", c_ulong),
-        ("tdDriverNameOffset", c_ushort),
-        ("tdDeviceNameOffset", c_ushort),
-        ("tdPortNameOffset", c_ushort),
-        ("tdExtDevmodeOffset", c_ushort),
-        ("tdData", POINTER(c_ubyte)),
-    ]
 
 
 if X64_PYTHON:
