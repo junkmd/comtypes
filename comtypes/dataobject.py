@@ -160,7 +160,63 @@ IEnumFORMATETC._methods_ = [
 ]
 
 
-IEnumSTATDATA = IUnknown  # fake the interface
+class tagSTATDATA(Structure):
+    # https://learn.microsoft.com/en-us/windows/win32/api/objidl/ns-objidl-statdata
+    _fields_ = [
+        ("formatetc", tagFORMATETC),
+        ("advf", DWORD),
+        ("pAdvSink", POINTER(IAdviseSink)),
+        ("dwConnection", DWORD),
+    ]
+
+
+class IEnumSTATDATA(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ienumstatdata
+    _iid_ = GUID("{00000105-0000-0000-C000-000000000046}")
+
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> tagSTATDATA:
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> tagSTATDATA:
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise IndexError(index)
+
+    if TYPE_CHECKING:  # commembers
+
+        def Next(self, celt: int) -> tuple[tagSTATDATA, int]: ...
+        def Skip(self, celt: int) -> hints.Hresult: ...
+        def Reset(self) -> hints.Hresult: ...
+        def Clone(self) -> "IEnumSTATDATA": ...
+
+
+IEnumSTATDATA._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Next",
+        (["in"], DWORD, "celt"),
+        (["out"], POINTER(tagSTATDATA), "rgelt"),
+        (["out"], POINTER(DWORD), "pceltFetched"),
+    ),
+    COMMETHOD([], HRESULT, "Skip", (["in"], DWORD, "celt")),
+    COMMETHOD([], HRESULT, "Reset"),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Clone",
+        (["out"], POINTER(POINTER(IEnumSTATDATA)), "ppenum"),
+    ),
+]
 
 
 class IDataObject(IUnknown):
