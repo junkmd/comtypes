@@ -585,9 +585,9 @@ class Test_RemoteBindToObject(unittest.TestCase):
                 ),
             )
             with self.assertRaises(COMError) as cm:
-                CreateFileMoniker(
-                    str(tmpdir / "non-existent.lnk")
-                ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
+                CreateFileMoniker(str(tmpdir / "non-existent.lnk")).RemoteBindToObject(
+                    bctx, None, IPersistFile._iid_
+                )
             self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
 
 

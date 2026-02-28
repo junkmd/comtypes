@@ -5,10 +5,11 @@ from ctypes.wintypes import LPCWSTR as PCWSTR
 from ctypes.wintypes import LPWSTR as PWSTR
 from ctypes.wintypes import UINT
 
-from comtypes import GUID
+from comtypes import GUID, hresult
 from comtypes.oleobject import (
     MF_ENABLED,
     OLEIVERB_PRIMARY,
+    OLEOBJ_E_NOVERBS,
     OLEVERBATTRIB_ONCONTAINERMENU,
     IEnumOLEVERB,
     OleRegEnumVerbs,
@@ -37,10 +38,17 @@ def get_localized_verb_name(clsid: GUID, verb_id: int) -> str:
 
 class Test_IEnumOLEVERB(unittest.TestCase):
     def test_iterator(self):
-        with self.assertRaises(OSError):
+        # `htmlfile` (`MSHTML`) is known to have no verbs in some environments.
+        with self.assertRaises(OSError) as cm:
             OleRegEnumVerbs(GUID.from_progid("htmlfile"))
-        with self.assertRaises(OSError):
+        self.assertEqual(cm.exception.winerror, OLEOBJ_E_NOVERBS)
+        # `Paint.Picture` may raises error because modern Windows registry
+        # structures for Paint exceed the fixed buffer size used by the older
+        # `OleRegEnumVerbs` implementation.
+        with self.assertRaises(OSError) as cm:
             OleRegEnumVerbs(GUID.from_progid("Paint.Picture"))
+        self.assertEqual(cm.exception.winerror, hresult.E_NOT_SUFFICIENT_BUFFER)
+        # `Packager.exe` is a reliable source for a non-empty verb list.
         CLSID_Package = GUID.from_progid("Package")
         enum = OleRegEnumVerbs(CLSID_Package)
         # Verify the iterator protocol by collecting all verbs.
