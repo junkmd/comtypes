@@ -1,4 +1,4 @@
-from ctypes import HRESULT, POINTER, Structure, Union
+from ctypes import HRESULT, POINTER, OleDLL, Structure, Union, byref
 from ctypes import c_wchar_p as LPOLESTR
 from ctypes.wintypes import (
     BOOL,
@@ -111,7 +111,55 @@ class IAdviseSink(IUnknown):
     ]
 
 
-IEnumFORMATETC = IUnknown  # fake the interface
+class IEnumFORMATETC(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ienumformatetc
+    _iid_ = GUID("{00000103-0000-0000-C000-000000000046}")
+
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> tagFORMATETC:
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> tagFORMATETC:
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise IndexError(index)
+
+    if TYPE_CHECKING:  # commembers
+
+        def Next(self, celt: int) -> tuple[tagFORMATETC, int]: ...
+        def Skip(self, celt: int) -> hints.Hresult: ...
+        def Reset(self) -> hints.Hresult: ...
+        def Clone(self) -> "IEnumFORMATETC": ...
+
+
+IEnumFORMATETC._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Next",
+        (["in"], DWORD, "celt"),
+        (["out"], POINTER(tagFORMATETC), "rgelt"),
+        (["out"], POINTER(DWORD), "pceltFetched"),
+    ),
+    COMMETHOD([], HRESULT, "Skip", (["in"], DWORD, "celt")),
+    COMMETHOD([], HRESULT, "Reset"),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Clone",
+        (["out"], POINTER(POINTER(IEnumFORMATETC)), "ppenum"),
+    ),
+]
+
+
 IEnumSTATDATA = IUnknown  # fake the interface
 
 
@@ -195,6 +243,18 @@ class IDataObject(IUnknown):
     ]
 
 
+_ole32 = OleDLL("ole32")
+
+_OleRegEnumFormatEtc = _ole32.OleRegEnumFormatEtc
+_OleRegEnumFormatEtc.argtypes = [POINTER(GUID), DWORD, POINTER(POINTER(IEnumFORMATETC))]
+
+
+def OleRegEnumFormatEtc(clsid: GUID, dwDirection: int) -> IEnumFORMATETC:
+    ppenum = POINTER(IEnumFORMATETC)()
+    _OleRegEnumFormatEtc(byref(clsid), dwDirection, byref(ppenum))
+    return ppenum  # type: ignore
+
+
 ADVF_NODATA = 1
 ADVF_PRIMEFIRST = 2
 ADVF_ONLYONCE = 4
@@ -238,3 +298,6 @@ CF_PRIVATEFIRST = 0x0200
 CF_PRIVATELAST = 0x02FF
 CF_GDIOBJFIRST = 0x0300
 CF_GDIOBJLAST = 0x03FF
+
+DATADIR_GET = 1
+DATADIR_SET = 2
