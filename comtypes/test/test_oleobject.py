@@ -38,16 +38,19 @@ class Test_IEnumOLEVERB(unittest.TestCase):
         CLSID_Package = GUID.from_progid("Package")
         enum = OleRegEnumVerbs(CLSID_Package)
         # Verify the iterator protocol by collecting all verbs.
-        expected_primary = (0, 0, 2)
-        expected_rename = (1, 0, 2)
+        expected_primary = (0, get_localized_verb_name(CLSID_Package, 0), 0, 2)
+        expected_rename = (1, get_localized_verb_name(CLSID_Package, 1), 0, 2)
         self.assertEqual(
-            {(o.lVerb, o.fuFlags, o.grfAttribs) for o in enum},
+            {(o.lVerb, o.lpszVerbName, o.fuFlags, o.grfAttribs) for o in enum},
             {expected_primary, expected_rename},
         )
         clone = enum.Clone()
         self.assertIsInstance(clone, IEnumOLEVERB)
         self.assertEqual(
-            {(o.lVerb, o.fuFlags, o.grfAttribs) for o in (clone[0], clone[1])},
+            {
+                (o.lVerb, o.lpszVerbName, o.fuFlags, o.grfAttribs)
+                for o in (clone[0], clone[1])
+            },
             {expected_primary, expected_rename},
         )
 
