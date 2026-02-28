@@ -79,11 +79,18 @@ class IPropertyBag(IUnknown):
         ),
     ]
 
+    def Read(
+        self,
+        pszPropName: str,
+        pVar: Any | None = None,
+        pErrorLog: IErrorLog | None = None,
+    ) -> Any:
+        return self._Read(  # type: ignore
+            pszPropName, pVar if pVar is not None else VARIANT(), pErrorLog
+        )
+
     if TYPE_CHECKING:
 
-        def Read(
-            self, pszPropName: str, pVar: VARIANT, pErrorLog: IErrorLog | None
-        ) -> Any: ...
         def Write(self, pszPropName: str, pVar: Any) -> hints.Hresult: ...
 
 

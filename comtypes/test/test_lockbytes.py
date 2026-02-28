@@ -9,7 +9,6 @@ from comtypes.storage.flags import (
     LOCK_ONLYONCE,
     LOCK_WRITE,
     STGTY_LOCKBYTES,
-    STGM_READWRITE,
 )
 
 
@@ -73,7 +72,9 @@ class TestILockBytes(ut.TestCase):
             offset, read_buffer_offset, len(expected_data)
         )
         self.assertEqual(data_read_offset, len(expected_data))
-        self.assertEqual(bytearray(read_buffer_offset)[0:data_read_offset], expected_data)
+        self.assertEqual(
+            bytearray(read_buffer_offset)[0:data_read_offset], expected_data
+        )
 
     def test_set_size(self):
         # Set size to a smaller value
@@ -103,7 +104,8 @@ class TestILockBytes(ut.TestCase):
         data_read_large = self.lb.RemoteReadAt(0, read_buffer_large, new_size)
         self.assertEqual(data_read_large, new_size)
         self.assertEqual(
-            bytearray(read_buffer_large)[0:data_read_large], self.initial_data[0:new_size]
+            bytearray(read_buffer_large)[0:data_read_large],
+            self.initial_data[0:new_size],
         )
 
         # Read beyond the original data, the content is undefined but should not crash
@@ -136,7 +138,7 @@ class TestILockBytes(ut.TestCase):
         # LockBytes supports LOCK_WRITE, LOCK_EXCLUSIVE, LOCK_ONLYONCE
         # However, for ILockBytes created with CreateILockBytesOnHGlobal, grfLocksSupported is 0.
         self.assertEqual(statstg.grfLocksSupported, 0)
-        self.assertEqual(statstg.pwcsName, None) # In-memory lockbytes has no name
+        self.assertEqual(statstg.pwcsName, None)  # In-memory lockbytes has no name
         # clsid is typically CLSID_NULL for simple LockBytes
         self.assertEqual(
             statstg.clsid, comtypes.GUID("{00000000-0000-0000-0000-000000000000}")
@@ -197,6 +199,8 @@ class TestILockBytes(ut.TestCase):
         try:
             self.lb.LockRegion(libOffset, cb, dwLockType)
         except comtypes.COMError:
-            self.fail("LockRegion with LOCK_ONLYONCE should not raise COMError on second lock for in-memory ILockBytes")
+            self.fail(
+                "LockRegion with LOCK_ONLYONCE should not raise COMError on second lock for in-memory ILockBytes"
+            )
 
         self.lb.UnlockRegion(libOffset, cb, dwLockType)
