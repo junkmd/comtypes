@@ -26,7 +26,6 @@ from ctypes.wintypes import (
     HGLOBAL,
     INT,
     LONG,
-    LPCWSTR,
     LPVOID,
     UINT,
     ULARGE_INTEGER,
@@ -37,6 +36,7 @@ import comtypes
 import comtypes.client
 from comtypes import hresult
 from comtypes.malloc import CoGetMalloc
+from comtypes.storage import CreateStreamOnHGlobal, SHCreateStreamOnFileEx
 from comtypes.stream import WSTRING, IStream, tagSTATSTG
 from comtypes.test.gdi_helper import BI_RGB, _GdiFlush, create_image_rendering_dc
 
@@ -67,45 +67,23 @@ LOCK_EXCLUSIVE = 2
 
 FILE_ATTRIBUTE_NORMAL = 0x80
 
-_ole32 = OleDLL("ole32")
-
-_CreateStreamOnHGlobal = _ole32.CreateStreamOnHGlobal
-_CreateStreamOnHGlobal.argtypes = [HGLOBAL, BOOL, POINTER(POINTER(IStream))]
-_CreateStreamOnHGlobal.restype = HRESULT
-
 _shlwapi = OleDLL("shlwapi")
 
 _IStream_Size = _shlwapi.IStream_Size
 _IStream_Size.argtypes = [POINTER(IStream), POINTER(ULARGE_INTEGER)]
 _IStream_Size.restype = HRESULT
 
-_SHCreateStreamOnFileEx = _shlwapi.SHCreateStreamOnFileEx
-_SHCreateStreamOnFileEx.argtypes = [
-    LPCWSTR,  # pszFile
-    DWORD,  # grfMode
-    DWORD,  # dwAttributes
-    BOOL,  # fCreate
-    POINTER(IStream),  # pstmTemplate
-    POINTER(POINTER(IStream)),  # ppstm
-]
-_SHCreateStreamOnFileEx.restype = HRESULT
-
 
 def _create_stream_on_hglobal(
     handle: int | None = None, delete_on_release: bool = True
 ) -> IStream:
-    # Create an IStream
-    stream = POINTER(IStream)()  # type: ignore
-    _CreateStreamOnHGlobal(handle, delete_on_release, byref(stream))
-    return stream  # type: ignore
+    return CreateStreamOnHGlobal(handle, delete_on_release)
 
 
 def _create_stream_on_file(
     filepath: Path, mode: int, attr: int, create: bool
 ) -> IStream:
-    stream = POINTER(IStream)()  # type: ignore
-    _SHCreateStreamOnFileEx(str(filepath), mode, attr, create, None, byref(stream))
-    return stream  # type: ignore
+    return SHCreateStreamOnFileEx(str(filepath), mode, attr, create, None)
 
 
 def _get_pwcsname(stat: tagSTATSTG) -> WSTRING:

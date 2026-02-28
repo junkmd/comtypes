@@ -1,4 +1,14 @@
-from comtypes.storage._istorage import IEnumSTATSTG, IStorage, tagRemSNB, tagSTATSTG  # noqa
+from comtypes.storage._istorage import (  # noqa
+    IEnumSTATSTG,
+    IStorage,
+    tagRemSNB,
+    tagSTATSTG,
+)
+from comtypes.storage.functions import (  # noqa
+    CreateStreamOnHGlobal,
+    SHCreateStreamOnFileEx,
+    StgCreateDocfile,
+)
 
 
 # fmt: off

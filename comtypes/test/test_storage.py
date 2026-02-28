@@ -3,13 +3,13 @@ import os
 import tempfile
 import unittest
 from _ctypes import COMError
-from ctypes import HRESULT, POINTER, OleDLL, byref, c_ubyte
-from ctypes.wintypes import DWORD, FILETIME, PWCHAR
+from ctypes import c_ubyte
+from ctypes.wintypes import FILETIME
 from pathlib import Path
 
 import comtypes
 from comtypes.malloc import CoGetMalloc
-from comtypes.storage import IEnumSTATSTG, IStorage, tagSTATSTG
+from comtypes.storage import IEnumSTATSTG, IStorage, StgCreateDocfile, tagSTATSTG
 from comtypes.stream import WSTRING
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
@@ -38,11 +38,9 @@ STG_E_INVALIDFLAG = -2147286785
 STG_E_ACCESSDENIED = -2147287035  # 0x80030005
 STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
 
-_ole32 = OleDLL("ole32")
 
-_StgCreateDocfile = _ole32.StgCreateDocfile
-_StgCreateDocfile.argtypes = [PWCHAR, DWORD, DWORD, POINTER(POINTER(IStorage))]
-_StgCreateDocfile.restype = HRESULT
+def _create_docfile(mode: int, name: str | None = None) -> IStorage:
+    return StgCreateDocfile(name, mode)
 
 
 def _get_pwcsname(stat: tagSTATSTG) -> WSTRING:
@@ -54,12 +52,6 @@ RW_EXCLUSIVE_TX = RW_EXCLUSIVE | STGM_TRANSACTED
 RW_EXCLUSIVE_CREATE = RW_EXCLUSIVE | STGM_CREATE
 CREATE_TESTDOC = STGM_DIRECT | STGM_CREATE | RW_EXCLUSIVE
 CREATE_TEMP_TESTDOC = CREATE_TESTDOC | STGM_DELETEONRELEASE
-
-
-def _create_docfile(mode: int, name: str | None = None) -> IStorage:
-    stg = POINTER(IStorage)()
-    _StgCreateDocfile(name, mode, 0, byref(stg))
-    return stg  # type: ignore
 
 
 FIXED_TEST_FILETIME = SystemTimeToFileTime(SYSTEMTIME(wYear=2000, wMonth=1, wDay=1))

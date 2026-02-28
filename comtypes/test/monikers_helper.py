@@ -49,6 +49,7 @@ def CreateGenericComposite(pmkFirst: IMoniker, pmkRest: IMoniker) -> IMoniker:
     _CreateGenericComposite(pmkFirst, pmkRest, byref(mon))
     return mon  # type: ignore
 
+
 _CreateFileMoniker = _ole32.CreateFileMoniker
 _CreateFileMoniker.argtypes = [LPCOLESTR, POINTER(POINTER(IMoniker))]
 _CreateFileMoniker.restype = HRESULT
@@ -62,6 +63,7 @@ def CreateFileMoniker(lpszPathName: str) -> IMoniker:
     mon = POINTER(IMoniker)()
     _CreateFileMoniker(lpszPathName, byref(mon))
     return mon  # type: ignore
+
 
 _CreateAntiMoniker = _ole32.CreateAntiMoniker
 _CreateAntiMoniker.argtypes = [POINTER(POINTER(IMoniker))]
@@ -91,6 +93,7 @@ def CreateItemMoniker(lpszDelim: str, lpszItem: str) -> IMoniker:
     mon = POINTER(IMoniker)()
     _CreateItemMoniker(lpszDelim, lpszItem, byref(mon))
     return mon  # type: ignore
+
 
 _CreatePointerMoniker = _ole32.CreatePointerMoniker
 _CreatePointerMoniker.argtypes = [POINTER(IUnknown), POINTER(POINTER(IMoniker))]
