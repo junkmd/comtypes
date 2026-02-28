@@ -1,7 +1,7 @@
-from ctypes import HRESULT, POINTER
+from ctypes import HRESULT, POINTER, OleDLL, Structure, byref
 from ctypes import c_wchar_p as LPCOLESTR
 from ctypes import c_wchar_p as LPOLESTR
-from ctypes.wintypes import BOOL, DWORD, HWND, LONG, MSG, RECT, SIZEL
+from ctypes.wintypes import BOOL, DWORD, HWND, LONG, MSG, RECT, SIZEL, ULONG
 from typing import TYPE_CHECKING, Literal, Optional
 from typing import Union as _UnionT
 
@@ -16,7 +16,64 @@ if TYPE_CHECKING:
     from comtypes import hints  # type: ignore
 
 
-IEnumOLEVERB = IUnknown  # fake the interface
+class tagOLEVERB(Structure):
+    # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/ns-oleidl-oleverb
+    _fields_ = [
+        ("lVerb", LONG),
+        ("lpszVerbName", LPOLESTR),
+        ("fuFlags", DWORD),
+        ("grfAttribs", DWORD),
+    ]
+
+
+class IEnumOLEVERB(IUnknown):
+    # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-ienumoleverb
+    _iid_ = GUID("{00000103-0000-0000-C000-000000000046}")
+
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> tagOLEVERB:
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> tagOLEVERB:
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.Next(1)
+        if fetched:
+            return item
+        raise IndexError(index)
+
+    if TYPE_CHECKING:  # commembers
+
+        def Next(self, celt: int) -> tuple[tagOLEVERB, int]: ...
+        def Skip(self, celt: int) -> hints.Hresult: ...
+        def Reset(self) -> hints.Hresult: ...
+        def Clone(self) -> "IEnumOLEVERB": ...
+
+
+IEnumOLEVERB._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Next",
+        (["in"], ULONG, "celt"),
+        (["out"], POINTER(tagOLEVERB), "rgelt"),
+        (["out"], POINTER(ULONG), "pceltFetched"),
+    ),
+    COMMETHOD([], HRESULT, "Skip", (["in"], ULONG, "celt")),
+    COMMETHOD([], HRESULT, "Reset"),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Clone",
+        (["out"], POINTER(POINTER(IEnumOLEVERB)), "ppenum"),
+    ),
+]
+
 IOleClientSite = IUnknown  # fake the interface
 
 
@@ -182,6 +239,21 @@ class IOleObject(IUnknown):
             (["in"], POINTER(tagLOGPALETTE), "pLogpal"),
         ),
     ]
+
+
+_ole32 = OleDLL("ole32")
+
+_OleRegEnumVerbs = _ole32.OleRegEnumVerbs
+_OleRegEnumVerbs.argtypes = [POINTER(GUID), POINTER(POINTER(IEnumOLEVERB))]
+_OleRegEnumVerbs.restype = HRESULT
+
+
+def OleRegEnumVerbs(clsid: GUID) -> IEnumOLEVERB:
+    """Supplies an enumeration of the registered verbs for the specified class."""
+    # https://learn.microsoft.com/en-us/windows/win32/api/ole2/nf-ole2-oleregenumverbs
+    ppv = POINTER(IEnumOLEVERB)()
+    _OleRegEnumVerbs(byref(clsid), byref(ppv))
+    return ppv  # type: ignore
 
 
 OLECLOSE_SAVEIFDIRTY = 0
