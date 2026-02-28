@@ -6,13 +6,18 @@ from ctypes import POINTER, OleDLL
 from pathlib import Path
 
 import comtypes.client
-from comtypes import COMObject, IUnknown, hresult
+from comtypes import GUID, COMObject, IUnknown, hresult
 from comtypes.dataobject import (
+    ADVF_NODATA,
     ADVF_PRIMEFIRST,
+    CF_METAFILEPICT,
     CF_UNICODETEXT,
+    DATADIR_GET,
     TYMED_HGLOBAL,
+    TYMED_MFPICT,
     IAdviseSink,
     IDataObject,
+    OleRegEnumFormatEtc,
     tagFORMATETC,
 )
 from comtypes.monikers import CreateFileMoniker
@@ -33,6 +38,22 @@ import comtypes.gen.MSHTML as mshtml
 _ole32 = OleDLL("ole32")
 _OleRun = _ole32.OleRun
 _OleRun.argtypes = [POINTER(IUnknown)]
+
+
+class Test_IEnumFORMATETC(unittest.TestCase):
+    def assert_formatetc(self, fmt, cf, advf, index, tymed) -> None:
+        self.assertEqual(fmt.cfFormat, cf)
+        self.assertEqual(fmt.dwAspect, advf)
+        self.assertEqual(fmt.lindex, index)
+        self.assertEqual(fmt.tymed, tymed)
+
+    def test_iterator(self):
+        clsid = GUID.from_progid("StaticMetafile")
+        enum = OleRegEnumFormatEtc(clsid, DATADIR_GET)
+        (fmt_iter,) = enum
+        self.assert_formatetc(fmt_iter, CF_METAFILEPICT, ADVF_NODATA, -1, TYMED_MFPICT)
+        clone = enum.Clone()
+        self.assert_formatetc(clone[0], CF_METAFILEPICT, ADVF_NODATA, -1, TYMED_MFPICT)
 
 
 class Test_IAdviseSink(unittest.TestCase):
