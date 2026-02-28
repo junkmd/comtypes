@@ -3,7 +3,7 @@ from ctypes import POINTER, OleDLL
 
 import comtypes.client
 from comtypes import COMObject, IUnknown, hresult
-from comtypes.dataobject import IAdviseSink
+from comtypes.dataobject import ADVF_PRIMEFIRST, IAdviseSink
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -55,7 +55,7 @@ class Test_IAdviseSink(unittest.TestCase):
         vo = ink_edit.QueryInterface(IViewObject)
         sink, fired_events = self.create_sink_and_log()
         # Setup Sink
-        vo.SetAdvise(DVASPECT_CONTENT, 2, sink)  # ADVF_PRIMEFIRST
+        vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, sink)
         # Verify registration
         _, _, reg_sink = vo.GetAdvise()
         self.assertEqual(hash(reg_sink), hash(sink))
