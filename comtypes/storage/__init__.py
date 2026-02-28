@@ -4,6 +4,7 @@ from comtypes.storage._istorage import (  # noqa
     tagRemSNB,
     tagSTATSTG,
 )
+from comtypes.storage import flags  # noqa
 from comtypes.storage.functions import (  # noqa
     CreateStreamOnHGlobal,
     SHCreateStreamOnFileEx,
