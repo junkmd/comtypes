@@ -11,6 +11,7 @@ from comtypes.dataobject import (
     IDataObject,
     tagFORMATETC,
 )
+from comtypes.oleobject import IOleObject
 from comtypes.viewobject import DVASPECT_CONTENT, IViewObject
 
 comtypes.client.GetModule("inked.dll")
@@ -104,3 +105,21 @@ class Test_IAdviseSink(unittest.TestCase):
         self.assertFalse(unreg_sink)
         # Verify notification:
         self.assertEqual(fired_events, [("OnViewChange", DVASPECT_CONTENT, -1)])
+
+    def test_OnSave(self):
+        # `InkEdit` fires `OnSave` when `Close` with `OLECLOSE_SAVEIFDIRTY`
+        # if its internal dirty flag is set (content has been modified).
+        ink_edit = comtypes.client.CreateObject(
+            inkedlib.InkEdit, interface=inkedlib.IInkEdit
+        )
+        ole_obj = ink_edit.QueryInterface(IOleObject)
+        sink, fired_events = self.create_sink_and_log()
+        conn = ole_obj.Advise(sink)
+        # Modifying properties sets the dirty flag in most OLE objects.
+        ink_edit.Text = "Dirty Content"
+        # Trigger save notification by closing with the `SAVEIFDIRTY` option.
+        ole_obj.Close(0)  # OLECLOSE_SAVEIFDIRTY
+        # Catch the notification.
+        comtypes.client.PumpEvents(0.05)
+        ole_obj.Unadvise(conn)
+        self.assertEqual(fired_events, [("OnSave",)])
