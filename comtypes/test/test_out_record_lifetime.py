@@ -275,6 +275,31 @@ class TestRecordClear(unittest.TestCase):
         ri.RecordClear(pointer(rec))
         self.assertEqual(obj.GetLiveSentinelCount(), 0)
 
+    def test_inout_record_can_be_released_manually(self):
+        obj = _create_server()
+        inout = ComtypesCppTestSrvLib.StructOutRecordTest()
+        inout.tag = 5
+        modified = obj.ModifyRecord(inout)
+        # `ModifyRecord` takes the record as [in, out].  The caller allocated the
+        # record, so the caller owns it and is responsible for releasing its
+        # contents.  The callee creates a new sentinel (reference count 1) and
+        # stores it in the record, so one sentinel is alive.
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        # The caller can release the record's contents manually with
+        # `IRecordInfo::RecordClear`, passing the record's address.  This is the
+        # same call that the finalizer attached by comtypes makes, so the manual
+        # and automatic paths release the same resources.
+        ri = _create_record_info()
+        ri.RecordClear(addressof(modified))
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+        # `RecordClear` zeroes the pointer fields, so a second call is a no-op.
+        ri.RecordClear(addressof(modified))
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+        del modified
+        del inout
+        gc.collect()
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
     def test_record_clear_zeroes_pointer_fields(self):
         # `RecordClear` releases the managed fields and zeroes their pointers,
         # which is what makes a second `RecordClear` a no-op.
