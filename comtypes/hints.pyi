@@ -5,6 +5,7 @@ import ctypes
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from ctypes import _CData, _CDataType, _CField
+from ctypes import _Pointer as PTR
 from typing import Annotated as Annotated
 from typing import Any as Any
 from typing import (
@@ -55,7 +56,7 @@ Hresult: TypeAlias = int
 arguments and with `HRESULT` as its return type in its COM method definition.
 """
 
-LP_LP_Vtbl: TypeAlias = ctypes._Pointer[ctypes._Pointer[ctypes.Structure]]
+LP_LP_Vtbl: TypeAlias = PTR[PTR[ctypes.Structure]]
 """A pointer to a pointer to a virtual function table."""
 
 CField = _CField
@@ -64,7 +65,7 @@ _CT = TypeVar("_CT", bound=_CData, infer_variance=True)
 _T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown, infer_variance=True)
 _T_Struct = TypeVar("_T_Struct", bound=ctypes.Structure, infer_variance=True)
 
-class LP_SAFEARRAY(ctypes._Pointer[tagSAFEARRAY], Generic[_CT]):
+class LP_SAFEARRAY(PTR[tagSAFEARRAY], Generic[_CT]):
     contents: tagSAFEARRAY
     _itemtype_: ClassVar[_CT]  # type: ignore
     _vartype_: ClassVar[int]
@@ -73,16 +74,16 @@ class LP_SAFEARRAY(ctypes._Pointer[tagSAFEARRAY], Generic[_CT]):
     @overload
     @classmethod
     def create(
-        cls: type[LP_SAFEARRAY[ctypes._Pointer[_T_IUnknown]]],
+        cls: type[LP_SAFEARRAY[PTR[_T_IUnknown]]],
         value: Sequence[_T_IUnknown],
-        extra: ctypes._Pointer[GUID] = ...,
-    ) -> LP_SAFEARRAY[ctypes._Pointer[_T_IUnknown]]: ...
+        extra: PTR[GUID] = ...,
+    ) -> LP_SAFEARRAY[PTR[_T_IUnknown]]: ...
     @overload
     @classmethod
     def create(cls, value: Sequence[_CT], extra: Any = ...) -> LP_SAFEARRAY[_CT]: ...
     @overload
     def unpack(
-        self: LP_SAFEARRAY[ctypes._Pointer[_T_IUnknown]],
+        self: LP_SAFEARRAY[PTR[_T_IUnknown]],
     ) -> Sequence[_T_IUnknown]: ...
     @overload
     def unpack(self: LP_SAFEARRAY[_T_Struct]) -> Sequence[_T_Struct]: ...
