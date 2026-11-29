@@ -193,6 +193,18 @@ class Test_StructureFieldAnnotator(unittest.TestCase):
         enum = typedesc.Enumeration("TestEnum", size=32, align=32)
         enum.add_value(typedesc.EnumValue("VALUE1", 1, enum))
         enum.add_value(typedesc.EnumValue("VALUE2", 2, enum))
+        # Create typedefs for testing
+        my_int = typedesc.Typedef("MyInt", tlbparser.int_type)
+        my_int_ptr = typedesc.Typedef("MyIntPtr", tlbparser.PTR(tlbparser.int_type))
+        my_struct = typedesc.Typedef(
+            "MyStruct", typedesc.Structure("Inner", align=8, size=32)
+        )
+        # Create a CoClass with a default interface
+        coclass = typedesc.CoClass(
+            "MyCoClass", "{00000000-0000-0000-0000-000000000001}", [], None, None
+        )
+        coclass.add_interface(iunknown_type, 0)
+
         # Create a structure with all field types
         struct = self._create_structure(
             "TestSyntaxStruct",
@@ -224,6 +236,26 @@ class Test_StructureFieldAnnotator(unittest.TestCase):
                 ("for", tlbparser.short_type),  # 'for' is a keyword
                 # Void pointer
                 ("data", tlbparser.PTR(tlbparser.void_type)),
+                # C-style arrays (ArrayType)
+                ("int_array", typedesc.ArrayType(tlbparser.int_type, 0, 9)),  # int[10]
+                (
+                    "nested_array",
+                    typedesc.ArrayType(
+                        typedesc.ArrayType(tlbparser.short_type, 0, 1), 0, 2
+                    ),
+                ),  # short[3][2]
+                # SAFEARRAY (SAFEARRAYType)
+                ("int_safearray", typedesc.SAFEARRAYType(tlbparser.int_type)),
+                ("bstr_safearray", typedesc.SAFEARRAYType(tlbparser.BSTR_type)),
+                # Typedef fields
+                ("my_int", my_int),
+                ("my_int_ptr", my_int_ptr),
+                ("my_struct", my_struct),
+                # CoClass field
+                ("coclass_field", coclass),
+                # Direct interface fields (not pointers)
+                ("com_itf", iunknown_type),
+                ("disp_itf", idispatch_type),
             ],
         )
         expected = (
@@ -245,9 +277,17 @@ class Test_StructureFieldAnnotator(unittest.TestCase):
             "        # avoid using a keyword; class: hints.CField[c_int, int, c_int | int]\n"
             "        # avoid using a keyword; def: hints.CField[c_long, int, c_long | int]\n"
             "        # avoid using a keyword; for: hints.CField[c_short, int, c_short | int]\n"
-            "        data: hints.CField[hints.Incomplete, hints.Incomplete, hints.Incomplete]"
+            "        data: hints.CField[hints.Incomplete, hints.Incomplete, hints.Incomplete]\n"
+            "        int_array: hints.CField[hints.CArrayType[c_int], int, c_int | int]\n"
+            "        nested_array: hints.CField[hints.CArrayType[hints.CArrayType[c_short]], int, c_short | int]\n"
+            "        int_safearray: hints.CField[_midlSAFEARRAY[c_int], int, c_int | int]\n"
+            "        bstr_safearray: hints.CField[_midlSAFEARRAY[hints.PTR[c_wchar]], str, c_wchar | str]\n"
+            "        my_int: hints.CField[c_int, int, c_int | int]\n"
+            "        my_int_ptr: hints.CField[hints.PTR[c_int], int, c_int | int]\n"
+            "        my_struct: hints.CField[Inner, Inner, Inner]\n"
+            "        coclass_field: hints.CField[hints.Annotated['IUnknown', hints.FirstComItfOf['MyCoClass']], 'IUnknown', 'IUnknown']\n"
+            "        com_itf: hints.CField['IUnknown', 'IUnknown', 'IUnknown']\n"
+            "        disp_itf: hints.CField['IDispatch', 'IDispatch', 'IDispatch']"
         )
-        self.assertEqual(
-            expected, typeannotator.FieldAnnotator(struct).generate()
-        )
+        self.assertEqual(expected, typeannotator.FieldAnnotator(struct).generate())
         ast.parse(f"class TestSyntaxStruct(Structure):\n{expected}", mode="exec")
