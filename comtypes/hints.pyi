@@ -4,7 +4,7 @@
 import ctypes
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from ctypes import _CData, _CDataType
+from ctypes import _CData, _CDataType, _CField
 from typing import Annotated as Annotated
 from typing import Any as Any
 from typing import (
@@ -57,6 +57,8 @@ arguments and with `HRESULT` as its return type in its COM method definition.
 
 LP_LP_Vtbl: TypeAlias = ctypes._Pointer[ctypes._Pointer[ctypes.Structure]]
 """A pointer to a pointer to a virtual function table."""
+
+CField = _CField
 
 _CT = TypeVar("_CT", bound=_CData, infer_variance=True)
 _T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown, infer_variance=True)

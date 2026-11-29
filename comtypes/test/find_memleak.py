@@ -9,13 +9,12 @@ from comtypes import COMObject, hresult
 from comtypes.malloc import IMallocSpy, _CoRegisterMallocSpy, _CoRevokeMallocSpy
 
 if TYPE_CHECKING:
-    from _ctypes import _CField
     from ctypes import _Pointer, _SimpleCData
 
     from comtypes import hints  # type: ignore
 
     _CIntLikeT = TypeVar("_CIntLikeT", bound=_SimpleCData[int])
-    _CIntLikeField = _CField[_CIntLikeT, int, _CIntLikeT | int]
+    _CIntLikeField = hints.CField[_CIntLikeT, int, _CIntLikeT | int]
 
 ################################################################
 
