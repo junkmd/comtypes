@@ -4,7 +4,7 @@
 import ctypes
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from ctypes import _CData, _CDataType, _CField
+from ctypes import _CData, _CDataType, _CField, Array
 from ctypes import _Pointer as PTR
 from typing import Annotated as Annotated
 from typing import Any as Any
@@ -60,6 +60,7 @@ LP_LP_Vtbl: TypeAlias = PTR[PTR[ctypes.Structure]]
 """A pointer to a pointer to a virtual function table."""
 
 CField = _CField
+CArrayType = Array
 
 _CT = TypeVar("_CT", bound=_CData, infer_variance=True)
 _T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown, infer_variance=True)
