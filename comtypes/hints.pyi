@@ -7,12 +7,17 @@ from collections.abc import Callable, Iterator, Sequence
 from ctypes import _CData, _CDataType
 from typing import Annotated as Annotated
 from typing import Any as Any
-from typing import ClassVar, Generic, NoReturn, Protocol, overload
+from typing import (
+    Concatenate,
+    ClassVar,
+    Generic,
+    NoReturn,
+    ParamSpec,
+    Protocol,
+    TypeAlias,
+    overload,
+)
 
-if sys.version_info >= (3, 10):
-    from typing import Concatenate, ParamSpec, TypeAlias
-else:
-    from typing_extensions import Concatenate, ParamSpec, TypeAlias
 if sys.version_info >= (3, 11):
     from typing import Self as Self
     from typing import Unpack as Unpack
