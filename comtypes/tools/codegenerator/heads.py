@@ -27,9 +27,19 @@ class StructureHeadWriter:
                 )
             else:
                 print("    pass", file=self.stream)
+            # Add field annotations
+            annotations = typeannotator.FieldAnnotator(head.struct).generate()
+            if annotations:
+                print(file=self.stream)
+                print(annotations, file=self.stream)
         elif isinstance(head.struct, typedesc.Union):
             print(f"class {head.struct.name}(Union):", file=self.stream)
             print("    pass", file=self.stream)
+            # Add field annotations
+            annotations = typeannotator.FieldAnnotator(head.struct).generate()
+            if annotations:
+                print(file=self.stream)
+                print(annotations, file=self.stream)
 
 
 class LibraryHeadWriter:

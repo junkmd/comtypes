@@ -3,7 +3,8 @@ import keyword
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, Generic, Protocol, TypeVar
 
-from comtypes.tools import typedesc
+from comtypes.tools import tlbparser, typedesc
+from comtypes.tools.codegenerator.helpers import TypeNamer, get_real_type
 
 
 class _MethodTypeDesc(Protocol):
@@ -399,3 +400,136 @@ class DispInterfaceMembersAnnotator:
         dispprops = "\n".join(f"        {p}" for p in property_lines)
         dispmethods = DispMethodsAnnotator().generate(methods)
         return "\n".join(d for d in (dispprops, dispmethods) if d)
+
+
+class FieldAnnotator:
+    """Generates type annotations for structure/union fields.
+
+    The annotations follow the pattern used in find_memleak.py:
+    - For integer-like fields (c_int, c_long, DWORD, etc.), use CField[_CIntLikeT, int, _CIntLikeT | int]
+    - For pointer fields to COM interfaces, use CField[_Pointer['IUnknown'], 'IUnknown', 'IUnknown']
+    - For other pointer fields, use CField[_Pointer[...], ..., ...]
+    - For floating point fields, use CField[c_float, float, c_float | float] etc.
+    - For other fields, use hints.CField with appropriate type parameters
+    """
+
+    # Types that are _SimpleCData[int] (integer-like)
+    # Note: char_type and wchar_t_type are NOT included here because they map to
+    # c_char and c_wchar which are handled as special cases (bytes/str).
+    _INTEGER_TYPES = {
+        tlbparser.schar_type,
+        tlbparser.uchar_type,
+        tlbparser.short_type,
+        tlbparser.ushort_type,
+        tlbparser.int_type,
+        tlbparser.uint_type,
+        tlbparser.long_type,
+        tlbparser.ulong_type,
+        tlbparser.longlong_type,
+        tlbparser.ulonglong_type,
+    }
+
+    # Types that are _SimpleCData[float] (floating point)
+    _FLOAT_TYPES = {
+        tlbparser.float_type,
+        tlbparser.double_type,
+    }
+
+    def __init__(self, struct: typedesc.Structure | typedesc.Union) -> None:
+        self.struct = struct
+        self._namer = TypeNamer()
+
+    def _get_field_type_annotation(self, field: typedesc.Field) -> str:
+        """Generate a type annotation for a single field."""
+        typ = field.typ
+        # Get the real type (unwrap typedefs)
+        real_typ = get_real_type(typ)
+
+        # Get the type name and the CField type parameters
+        type_name, get_type, set_type = self._to_field_type_params(real_typ)
+        return f"hints.CField[{type_name}, {get_type}, {set_type}]"
+
+    def _to_field_type_params(self, typ: Any) -> tuple[str, str, str]:
+        """Convert a type description to CField type parameters.
+
+        Returns a tuple of (type_name, get_type, set_type) for CField[type_name, get_type, set_type].
+        """
+        if isinstance(typ, typedesc.PointerType):
+            # For pointers, get the pointee type
+            pointee_type, pointee_get, pointee_set = self._to_field_type_params(typ.typ)
+            type_name = f"hints.PTR[{pointee_type}]"
+            # For COM interface pointers, the get/set type is the interface name
+            if isinstance(typ.typ, (typedesc.ComInterface, typedesc.DispInterface)):
+                return type_name, f"'{typ.typ.name}'", f"'{typ.typ.name}'"
+            # For void pointers, use Incomplete for all types
+            if typ.typ is tlbparser.void_type:
+                return "hints.Incomplete", "hints.Incomplete", "hints.Incomplete"
+            # For other pointers, use the pointee type for get/set
+            return type_name, pointee_get, pointee_set
+        elif isinstance(typ, typedesc.DispInterface):
+            return f"'{typ.name}'", f"'{typ.name}'", f"'{typ.name}'"
+        elif isinstance(typ, typedesc.ComInterface):
+            return f"'{typ.name}'", f"'{typ.name}'", f"'{typ.name}'"
+        elif isinstance(typ, typedesc.CoClass):
+            impl, _ = typedesc.groupby_impltypeflags(typ.interfaces)
+            if impl:
+                meta = f"hints.FirstComItfOf['{typ.name}']"
+                impl_type, impl_get, impl_set = self._to_field_type_params(impl[0])
+                return f"hints.Annotated[{impl_type}, {meta}]", impl_get, impl_set
+        elif isinstance(typ, typedesc.ArrayType):
+            # For arrays, use the element type
+            elem_type, elem_get, elem_set = self._to_field_type_params(typ.typ)
+            type_name = f"hints.CArrayType[{elem_type}]"
+            return type_name, elem_get, elem_set
+        elif isinstance(typ, typedesc.SAFEARRAYType):
+            elem_type, elem_get, elem_set = self._to_field_type_params(typ.typ)
+            type_name = f"_midlSAFEARRAY[{elem_type}]"
+            return type_name, elem_get, elem_set
+        elif isinstance(typ, typedesc.FundamentalType):
+            # For fundamental types, use the type namer
+            type_name = self._namer(typ)
+
+            # Determine get/set types based on the fundamental type
+            if typ in self._INTEGER_TYPES:
+                return type_name, "int", f"{type_name} | int"
+            elif typ in self._FLOAT_TYPES:
+                return type_name, "float", f"{type_name} | float"
+            elif typ is tlbparser.char_type:
+                return type_name, "bytes", f"{type_name} | bytes"
+            elif typ is tlbparser.wchar_t_type:
+                return type_name, "str", f"{type_name} | str"
+            elif typ is tlbparser.void_type:
+                return type_name, "int", f"{type_name} | int"
+            else:
+                return type_name, "hints.Incomplete", "hints.Incomplete"
+        elif isinstance(typ, typedesc.Typedef):
+            # For typedefs, unwrap and recurse
+            return self._to_field_type_params(typ.typ)
+        elif isinstance(typ, (typedesc.Structure, typedesc.Union)):
+            # For nested structures/unions, use the type name
+            type_name = self._namer(typ)
+            return type_name, type_name, type_name
+        elif isinstance(typ, typedesc.Enumeration):
+            type_name = self._namer(typ)
+            return type_name, "int", f"{type_name} | int"
+        # Fallback
+        type_name = self._namer(typ)
+        return type_name, "hints.Incomplete", "hints.Incomplete"
+
+    def generate(self) -> str:
+        """Generate field annotations for the structure/union."""
+        if not self.struct.members:
+            return ""
+
+        lines: list[str] = []
+        lines.append("    if TYPE_CHECKING:  # fields")
+        for field in self.struct.members:
+            if not isinstance(field, typedesc.Field):
+                continue
+            field_name = field.name
+            annotation = self._get_field_type_annotation(field)
+            content = f"        {field_name}: {annotation}"
+            if keyword.iskeyword(field_name):
+                content = f"        # avoid using a keyword; {field_name}: {annotation}"
+            lines.append(content)
+        return "\n".join(lines)

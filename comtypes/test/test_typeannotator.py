@@ -1,7 +1,8 @@
 import ast
 import unittest
+from typing import Any
 
-from comtypes.tools import typedesc
+from comtypes.tools import tlbparser, typedesc
 from comtypes.tools.codegenerator import typeannotator
 from comtypes.tools.tlbparser import (
     BSTR_type,
@@ -169,3 +170,84 @@ class Test_AvoidUsingKeywords(unittest.TestCase):
             )
         )
         ast.parse(definition, mode="exec")
+
+
+class Test_StructureFieldAnnotator(unittest.TestCase):
+    def _create_structure(
+        self, name: str, fields: list[tuple[str, Any]]
+    ) -> typedesc.Structure:
+        """Create a structure with the given fields."""
+        struct = typedesc.Structure(name, align=8, size=64)
+        for field_name, field_type in fields:
+            field = typedesc.Field(field_name, field_type, bits=None, offset=0)
+            struct.add_member(field)
+        return struct
+
+    def test_valid_syntax(self):
+        """Test that generated annotations for all field types are valid Python syntax."""
+        # Create a nested structure for testing
+        inner_struct = self._create_structure(
+            "InnerStruct", [("value", tlbparser.int_type)]
+        )
+        # Create an enumeration for testing
+        enum = typedesc.Enumeration("TestEnum", size=32, align=32)
+        enum.add_value(typedesc.EnumValue("VALUE1", 1, enum))
+        enum.add_value(typedesc.EnumValue("VALUE2", 2, enum))
+        # Create a structure with all field types
+        struct = self._create_structure(
+            "TestSyntaxStruct",
+            [
+                # Integer types
+                ("tag", tlbparser.int_type),
+                ("count", tlbparser.long_type),
+                ("flags", tlbparser.ulong_type),
+                ("value", tlbparser.longlong_type),
+                # Float types
+                ("ratio", tlbparser.float_type),
+                ("precision", tlbparser.double_type),
+                # Character types
+                ("letter", tlbparser.char_type),
+                ("wletter", tlbparser.wchar_t_type),
+                # Pointer to COM interface
+                ("unk", tlbparser.PTR(iunknown_type)),
+                ("disp", tlbparser.PTR(idispatch_type)),
+                # Pointer to fundamental
+                ("int_ptr", tlbparser.PTR(tlbparser.int_type)),
+                ("wchar_ptr", tlbparser.PTR(tlbparser.wchar_t_type)),
+                # Nested structure
+                ("inner", inner_struct),
+                # Enumeration
+                ("status", enum),
+                # Keyword field names
+                ("class", tlbparser.int_type),  # 'class' is a keyword
+                ("def", tlbparser.long_type),  # 'def' is a keyword
+                ("for", tlbparser.short_type),  # 'for' is a keyword
+                # Void pointer
+                ("data", tlbparser.PTR(tlbparser.void_type)),
+            ],
+        )
+        expected = (
+            "    if TYPE_CHECKING:  # fields\n"
+            "        tag: hints.CField[c_int, int, c_int | int]\n"
+            "        count: hints.CField[c_long, int, c_long | int]\n"
+            "        flags: hints.CField[c_ulong, int, c_ulong | int]\n"
+            "        value: hints.CField[c_longlong, int, c_longlong | int]\n"
+            "        ratio: hints.CField[c_float, float, c_float | float]\n"
+            "        precision: hints.CField[c_double, float, c_double | float]\n"
+            "        letter: hints.CField[c_char, bytes, c_char | bytes]\n"
+            "        wletter: hints.CField[c_wchar, str, c_wchar | str]\n"
+            "        unk: hints.CField[hints.PTR['IUnknown'], 'IUnknown', 'IUnknown']\n"
+            "        disp: hints.CField[hints.PTR['IDispatch'], 'IDispatch', 'IDispatch']\n"
+            "        int_ptr: hints.CField[hints.PTR[c_int], int, c_int | int]\n"
+            "        wchar_ptr: hints.CField[hints.PTR[c_wchar], str, c_wchar | str]\n"
+            "        inner: hints.CField[InnerStruct, InnerStruct, InnerStruct]\n"
+            "        status: hints.CField[TestEnum, int, TestEnum | int]\n"
+            "        # avoid using a keyword; class: hints.CField[c_int, int, c_int | int]\n"
+            "        # avoid using a keyword; def: hints.CField[c_long, int, c_long | int]\n"
+            "        # avoid using a keyword; for: hints.CField[c_short, int, c_short | int]\n"
+            "        data: hints.CField[hints.Incomplete, hints.Incomplete, hints.Incomplete]"
+        )
+        self.assertEqual(
+            expected, typeannotator.FieldAnnotator(struct).generate()
+        )
+        ast.parse(f"class TestSyntaxStruct(Structure):\n{expected}", mode="exec")
