@@ -2,7 +2,8 @@
 # Builds the out-of-proc (local server) version of component.
 # Call with: nmake -f makefile.
 #
-#
+
+
 !MESSAGE Building local out-of-proc server.
 TARGETS = server.exe
 
@@ -41,7 +42,7 @@ guids.obj : guids.c
 # Component/server source files
 #
 
-server.obj : server.cpp cunknown.h cfactory.h iface.h CoNumericSafearrayTest.h CoByteCompatibilityTest.h CoVariantErrorTest.h CoFixedPointNumberTest.h CoRecordSafearrayTest.h CoNamedPropertyTest.h CoComtypesDispPutRefTest.h CoCoClassParamTest.h CoOutRecordTest.h
+server.obj : server.cpp cunknown.h cfactory.h iface.h CoNumericSafearrayTest.h CoByteCompatibilityTest.h CoVariantErrorTest.h CoFixedPointNumberTest.h CoRecordSafearrayTest.h CoNamedPropertyTest.h CoComtypesDispPutRefTest.h CoCoClassParamTest.h CoOutRecordTest.h CoInOutArgsTest.h
 	cl $(CPP_FLAGS) server.cpp
 
 CoComtypesDispRecordParamTest.obj : CoComtypesDispRecordParamTest.cpp \
@@ -82,6 +83,10 @@ CoNamedPropertyTest.obj : CoNamedPropertyTest.cpp \
 CoComtypesDispPutRefTest.obj : CoComtypesDispPutRefTest.cpp \
 		CoComtypesDispPutRefTest.h iface.h CUnknown.h
 	cl $(CPP_FLAGS) CoComtypesDispPutRefTest.cpp
+
+CoInOutArgsTest.obj : CoInOutArgsTest.cpp \
+		CoInOutArgsTest.h iface.h CUnknown.h
+	cl $(CPP_FLAGS) CoInOutArgsTest.cpp
 
 CoCoClassParamTest.obj : CoCoClassParamTest.cpp \
 		CoCoClassParamTest.h iface.h CUnknown.h
@@ -130,6 +135,7 @@ SERVER_OBJS = Server.obj     \
               CoComtypesDispPutRefTest.obj      \
               CoCoClassParamTest.obj      \
               CoOutRecordTest.obj      \
+              CoInOutArgsTest.obj      \
               Registry.obj   \
               Cfactory.obj   \
               Cunknown.obj   \

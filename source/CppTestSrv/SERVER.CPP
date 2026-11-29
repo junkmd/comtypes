@@ -17,9 +17,10 @@
 #include "CoFixedPointNumberTest.h"
 #include "CoRecordSafearrayTest.h"
 #include "CoNamedPropertyTest.h"
-#include "CoCoClassParamTest.h"
 #include "CoComtypesDispPutRefTest.h"
+#include "CoCoClassParamTest.h"
 #include "CoOutRecordTest.h"
+#include "CoInOutArgsTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -30,6 +31,7 @@
 // The FactoryDataArray contains the components that 
 // can be served.
 //
+//
 
 // Each component derived from CUnknown defines a static function
 // for creating the component with the following prototype. 
@@ -37,7 +39,6 @@
 //                        CUnknown** ppNewComponent) ;
 // This function is used to create the component.
 //
-
 //
 // The following array contains the data used by CFactory
 // to create components. Each element in the array contains
@@ -116,6 +117,12 @@ CFactoryData g_FactoryDataArray[] =
 		L"[out] record ownership test component",
 		L"Comtypes.OutRecordTest.1",
 		L"Comtypes.OutRecordTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoInOutArgsTest, CInOutArgsTest::CreateInstance,
+		L"In/out parameter test component",
+		L"Comtypes.InOutArgsTest.1",
+		L"Comtypes.InOutArgsTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;

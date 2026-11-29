@@ -397,6 +397,71 @@ dispinterface IDispPutRefTest
 };
 
 
+// Interface IDualInOutArgsTest
+// Test interface for [in], [out], [in, out] parameter combinations.
+// This is used to test the _fix_inout_args function in comtypes.
+[
+	odl,
+	uuid(1A2B3C4D-5E6F-7A8B-9C0D-1E2F3A4B5C6F),
+	dual,
+	helpstring("Dual interface for testing in/out parameter combinations."),
+	nonextensible,
+	oleautomation
+]
+interface IDualInOutArgsTest : IDispatch
+{
+	// Test [in] only parameter
+	[id(1)]
+	HRESULT InOnly([in] LONG value, [out, retval] LONG* result);
+
+	// Test [out] only parameter
+	[id(2)]
+	HRESULT OutOnly([out] LONG* value, [out, retval] LONG* result);
+
+	// Test [in, out] parameter
+	[id(3)]
+	HRESULT InOut([in, out] LONG* value, [out, retval] LONG* result);
+
+	// Test mixed [in], [out], [in, out] parameters
+	[id(4)]
+	HRESULT MixedInOut(
+		[in] LONG a,
+		[out] LONG* b,
+		[in] LONG c,
+		[out] LONG* d,
+		[in, out] LONG* e,
+		[out, retval] LONG* result);
+
+	// Test [in], [out], [in, out] with BSTR
+	[id(5)]
+	HRESULT MixedInOutBstr(
+		[in] BSTR a,
+		[out] BSTR* b,
+		[in, out] BSTR* c,
+		[out, retval] LONG* result);
+
+	// Test [in], [out], [in, out] with multiple [in, out] params
+	[id(6)]
+	HRESULT MultipleInOut(
+		[in] LONG a,
+		[in, out] LONG* b,
+		[in, out] LONG* c,
+		[out] LONG* d,
+		[out, retval] LONG* result);
+};
+
+
+// Dispinterface alias for the dual interface.
+[
+	uuid(2B3C4D5E-6F7A-8B9C-0D1E-2F3A4B5C6D70),
+	helpstring("Dispinterface alias for in/out parameter tests.")
+]
+dispinterface IDispInOutArgsTest
+{
+	interface IDualInOutArgsTest;
+};
+
+
 //
 // Component and type library descriptions
 //
@@ -633,5 +698,17 @@ library ComtypesCppTestSrvLib
 	coclass CoOutRecordTest
 	{
 		[default] interface IOutRecordTest ;
+	} ;
+
+	// CoInOutArgsTest
+	// Component that implements the in/out parameter tests.
+	[
+		uuid(3D4E5F6A-7B8C-9D0E-1F2A-3B4C5D6E7F81),
+		helpstring("In/out parameter test component.")
+	]
+	coclass CoInOutArgsTest
+	{
+		[default] interface IDualInOutArgsTest ;
+		dispinterface IDispInOutArgsTest ;
 	} ;
 } ;
