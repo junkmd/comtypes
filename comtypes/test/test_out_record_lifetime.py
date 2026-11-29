@@ -157,24 +157,65 @@ class TestReleaseAutomatically(unittest.TestCase):
         gc.collect()
         self.assertEqual(obj.GetLiveSentinelCount(), 0)
 
-    @unittest.skip("Known leak: record resources are not released on deletion.")
-    def test_inout_record_is_not_released_on_del(self):
+    def test_inout_record_releases_sentinel_on_del(self):
         obj = _create_server()
         inout = ComtypesCppTestSrvLib.StructOutRecordTest()
         inout.tag = 5
         self.assertEqual(obj.GetLiveSentinelCount(), 0)
         modified = obj.ModifyRecord(inout)
-        del inout
-        self.assertEqual(modified.tag, 6)
         # `ModifyRecord` takes the record as [in, out].  The caller allocated the
         # record, so the caller owns it and is responsible for releasing its
         # contents.  The callee creates a new sentinel (reference count 1) and
         # stores it in the record, so one sentinel is alive.
         self.assertEqual(obj.GetLiveSentinelCount(), 1)
-        # The sentinel is never released and the count stays at 1.
+        # The returned record is the same object the caller passed in, so the
+        # caller can keep using it after the call.  Reading its fields must not
+        # release the sentinel: the record still owns it.
+        self.assertIs(modified, inout)
+        self.assertEqual(modified.tag, 6)
+        self.assertEqual(modified.text, "modified")
+        self.assertTrue(modified.unk)
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        # Dropping the caller's own reference does not release the record while
+        # the returned record is still alive.
+        del inout
+        gc.collect()
+        self.assertEqual(modified.tag, 6)
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        # Deleting the record runs the finalizer that comtypes attached, which
+        # releases the sentinel.
         del modified
         gc.collect()
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
+    def test_inout_record_stays_alive_until_deleted(self):
+        obj = _create_server()
+        inout = ComtypesCppTestSrvLib.StructOutRecordTest()
+        inout.tag = 5
+        modified = obj.ModifyRecord(inout)
+        # The caller keeps the record alive and uses it.  The sentinel must stay
+        # alive as long as the record does, so that the caller can read the
+        # fields the server wrote.
+        self.assertEqual(modified.tag, 6)
+        self.assertEqual(modified.text, "modified")
+        self.assertTrue(modified.unk)
         self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        # The caller can also replace the field with `PutField` while the record
+        # is alive; the old sentinel is released and the record owns the new
+        # one.
+        s2 = obj.GetSentinel()
+        self.assertEqual(obj.GetLiveSentinelCount(), 2)
+        ri = _create_record_info()
+        ri.PutField(DISPATCH_PROPERTYPUTREF, addressof(modified), "unk", s2)
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        del s2
+        gc.collect()
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        # Deleting the record releases the sentinel it still owns.
+        del modified
+        del inout
+        gc.collect()
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
 
     def test_fail_get_record_raises_and_creates_no_sentinel(self):
         obj = _create_server()

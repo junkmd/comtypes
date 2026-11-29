@@ -436,12 +436,32 @@ def _fix_inout_args(
     return call_with_inout
 
 
-def _find_out_record_slots(m: _ComMemberSpec) -> tuple[int, Sequence[int]] | None:
-    """Returns (number of outs, result indexes of out-only record params) or None.
+# Mask of all parameter flags except PARAMFLAG_FOUT (and PARAMFLAG_NONE=0).
+# Used to compare the non-OUT flags of a parameter.
+_PARAMFLAGS_EXCEPT_OUT = (
+    PARAMFLAG_FIN
+    | PARAMFLAG_FLCID
+    | PARAMFLAG_FRETVAL
+    | PARAMFLAG_FOPT
+    | PARAMFLAG_FHASDEFAULT
+    | PARAMFLAG_FHASCUSTDATA
+)
 
-    Only [out]-only parameters whose pointed-to type is a record are considered.
-    [in, out] parameters are excluded, because the ownership of their contents
-    is ambiguous.
+
+def _find_outrec_slots(
+    m: _ComMemberSpec, *, include: int = 0, exclude: int = 0
+) -> tuple[int, Sequence[int]] | None:
+    """Returns (number of outs, result indexes of record params) or None.
+
+    The caller can filter `[out]` record parameters by non-OUT flags:
+
+    - `include`: bits that **must be set** in the parameter's flags.
+    - `exclude`: bits that **must NOT be set** in the parameter's flags.
+
+    Examples:
+    - no `in` in `[out, ...]`: `exclude=PARAMFLAG_FIN`
+    - `[in, out, ...]`: `include=PARAMFLAG_FIN`
+    - all `[out, ...]`: no filter
     """
     if not m.paramflags:
         return None
@@ -449,7 +469,8 @@ def _find_out_record_slots(m: _ComMemberSpec) -> tuple[int, Sequence[int]] | Non
     slots: list[int] = []
     for (flags, *_), atyp in zip(m.paramflags, m.argtypes):
         if flags & PARAMFLAG_FOUT:
-            if not (flags & PARAMFLAG_FIN):
+            non_out = flags & _PARAMFLAGS_EXCEPT_OUT
+            if (non_out & include) == include and (non_out & exclude) == 0:
                 # Array of or pointer to type `atyp` was passed,
                 # pointer to `_type_` expected.
                 if issubclass(getattr(atyp, "_type_", None), SupportsRecordInfo):
@@ -458,11 +479,11 @@ def _find_out_record_slots(m: _ComMemberSpec) -> tuple[int, Sequence[int]] | Non
     return (outnum, slots) if slots else None
 
 
-def _fix_out_records_lifetime(
+def _fix_outrec_lifetime(
     func: Callable[..., Any], n_outs: int, slots: Sequence[int]
 ) -> Callable[..., Any]:
     """This function provides special handling for records returned through
-    `[out]` parameters.
+    `[out]` or `[in, out]` parameters.
 
     The server transfers ownership of the record's managed resources to the
     caller, so the returned record must release them when it is destroyed.
@@ -642,15 +663,21 @@ class ComMemberGenerator:
         self, m: _ComMemberSpec, func: Callable[..., Any]
     ) -> Callable[..., Any]:
         """This is a workaround. See `_fix_inout_args` docstring and comments."""
-        # Wrap the out-only record handling innermost, so that it runs
-        # before `_fix_inout_args` replaces the [in, out] results.
-        recslots = _find_out_record_slots(m)
-        if recslots is not None:
-            func = _fix_out_records_lifetime(func, *recslots)
+        # Wrap the out-only record handling innermost, so that it runs before
+        # `_fix_inout_args` replaces the [in, out] results.
+        outrecslots = _find_outrec_slots(m, exclude=PARAMFLAG_FIN)
+        if outrecslots is not None:
+            func = _fix_outrec_lifetime(func, *outrecslots)
         if m.paramflags:
             dirflags = [(p[0] & (PARAMFLAG_FIN | PARAMFLAG_FOUT)) for p in m.paramflags]
             if (PARAMFLAG_FIN | PARAMFLAG_FOUT) in dirflags:
-                return _fix_inout_args(func, m.argtypes, m.paramflags)
+                func = _fix_inout_args(func, m.argtypes, m.paramflags)
+                # Wrap the [in, out] record handling outermost, so that it runs
+                # after `_fix_inout_args` has replaced the [in, out] results
+                # with the values the caller passed in.
+                inoutrecslots = _find_outrec_slots(m, include=PARAMFLAG_FIN)
+                if inoutrecslots is not None:
+                    func = _fix_outrec_lifetime(func, *inoutrecslots)
         return func
 
     def methods(self):
