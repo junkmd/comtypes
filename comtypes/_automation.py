@@ -692,10 +692,31 @@ class tagVARIANT(Structure):
         elif vt == VT_RECORD:
             from comtypes.client import GetModule
 
-            # Keep the temporary AddRef on a pointer that owns it.
-            punk = cast(self._.pRecInfo, POINTER(IUnknown))
-            punk.AddRef()
-            ri = punk.QueryInterface(IRecordInfo)
+            # A VARIANT stores its values in a union.  `self._.pRecInfo`
+            # is a borrowed view of the `IRecordInfo` pointer in that union.
+            # `_b_base_` points at the union, so this view does not call
+            # `Release` the COM reference when `__del__` is called.
+            borrowed = self._.pRecInfo
+            # `cast` creates a detached pointer `owned` (`_b_base_` is `None`
+            # and `_b_needsfree_` is 1).
+            owned = cast(borrowed, POINTER(IUnknown))
+            # `owned`'s `__del__` will automatically call `Release`.
+            # Therefore, we must call `AddRef` to balance that `Release` when
+            # `owned` is discarded, give `owned` its own COM reference, and
+            # keep the `VARIANT`'s COM reference intact.
+            owned.AddRef()
+            # NOTE: Why not the alternatives?
+            # - `QueryInterface` the borrowed view directly:
+            #     This is also refcount-correct, but relies on the borrowed
+            #     view remaining valid throughout the call.
+            # - AddRef and Release explicitly:
+            #     This is also refcount-correct, but an exception between
+            #     the two calls can leak the added reference.
+            #
+            # `QueryInterface` returns another owning pointer. It does not
+            # consume or modify `owned`. `ri` is released when `_get_value`
+            # returns.
+            ri = owned.QueryInterface(IRecordInfo)
 
             # find typelib
             tlib = ri.GetTypeInfo().GetContainingTypeLib()[0]

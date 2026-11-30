@@ -303,10 +303,34 @@ def _make_safearray_type(itemtype):
                     # speedup by creating an ndarray here.
                     for p in elems:
                         if bool(p):
-                            # The array element is borrowed. Own the AddRef separately.
-                            p = cast(p, self._itemtype_)
-                            p.AddRef()
-                            result.append(p.QueryInterface(itf))
+                            # `p` is a borrowed view into the SAFEARRAY:
+                            # `_b_base_` points at the array, so this view
+                            # does not call `Release` the COM reference when
+                            # `__del__` is called.
+                            #
+                            # `cast` creates a detached pointer `owned`
+                            # (`_b_base_` is `None` and `_b_needsfree_` is 1).
+                            owned = cast(p, self._itemtype_)
+                            # `owned`'s `__del__` will automatically call
+                            # `Release`.  Therefore, we must call `AddRef` to
+                            # balance that `Release` when `owned` is
+                            # discarded, give `owned` its own COM reference,
+                            # and keep the `SAFEARRAY`'s COM reference intact.
+                            owned.AddRef()
+                            # NOTE: Why not the alternatives?
+                            # - `QueryInterface` the borrowed view directly:
+                            #     This is also refcount-correct, but relies on
+                            #     the borrowed view remaining valid throughout
+                            #     the call.
+                            # - AddRef and Release explicitly:
+                            #     This is also refcount-correct, but an
+                            #     exception between the two calls can leak the
+                            #     added reference.
+                            #
+                            # `QueryInterface` returns another owning pointer.
+                            # It does not consume or modify `owned`; the
+                            # returned pointer is kept in `result`.
+                            result.append(owned.QueryInterface(itf))
                         else:
                             # return a NULL-interface pointer.
                             result.append(POINTER(itf)())
