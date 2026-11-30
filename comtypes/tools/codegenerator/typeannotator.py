@@ -480,11 +480,13 @@ class FieldAnnotator:
             # For arrays, use the element type
             elem_type, elem_get, elem_set = self._to_field_type_params(typ.typ)
             type_name = f"hints.CArrayType[{elem_type}]"
-            return type_name, elem_get, elem_set
+            # For C arrays, the get/set type is Sequence of the element's get/set type
+            # For nested arrays, this creates nested Sequences (e.g., Sequence[Sequence[int]])
+            return type_name, f"Sequence[{elem_get}]", f"Sequence[{elem_set}]"
         elif isinstance(typ, typedesc.SAFEARRAYType):
             elem_type, elem_get, elem_set = self._to_field_type_params(typ.typ)
-            type_name = f"_midlSAFEARRAY[{elem_type}]"
-            return type_name, elem_get, elem_set
+            type_name = f"hints.LP_SAFEARRAY[{elem_type}]"
+            return type_name, f"Sequence[{elem_get}]", f"Sequence[{elem_set}]"
         elif isinstance(typ, typedesc.FundamentalType):
             # For fundamental types, use the type namer
             type_name = self._namer(typ)
