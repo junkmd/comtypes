@@ -1,0 +1,3 @@
+vardesc_ptr: True
+fake called
+raised NotImplementedError
