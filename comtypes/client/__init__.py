@@ -12,6 +12,15 @@ from comtypes.client._events import GetEvents, PumpEvents, ShowEvents
 from comtypes.client._generate import GetModule
 from comtypes.client._managing import GetBestInterface, _manage, wrap_outparam  # noqa
 from comtypes.hresult import *  # noqa
+from comtypes.process_monitor import (
+    ComServerProcessMonitor,
+    ProcessInfo,
+    TrackedComObject,
+    CreateObjectWithTracking,
+    GetActiveObjectWithTracking,
+    get_global_monitor,
+    set_global_monitor,
+)
 
 gen_dir = _find_gen_dir()
 import comtypes.gen  # noqa
@@ -39,5 +48,9 @@ from comtypes.client._create import (
 __all__ = [
     "CreateObject", "GetActiveObject", "CoGetObject", "GetEvents",
     "ShowEvents", "PumpEvents", "GetModule", "GetClassObject",
+    # Process monitoring
+    "ComServerProcessMonitor", "ProcessInfo", "TrackedComObject",
+    "CreateObjectWithTracking", "GetActiveObjectWithTracking",
+    "get_global_monitor", "set_global_monitor",
 ]
 # fmt: on
