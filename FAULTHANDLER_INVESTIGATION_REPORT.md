@@ -500,5 +500,120 @@ src/comtypes/test/
 
 ---
 
+## 10. COM サーバプロセス観察機構の実装 (Phase 1-3 完了)
+
+### 10.1 概要
+
+comtypes が `CoCreateInstance/Ex` で起動した、または `GetActiveObject` で取得した out-of-proc サーバプロセスを観察・追跡する仕組みを実装しました。
+
+### 10.2 新規モジュール: `src/comtypes/process_monitor.py`
+
+#### 主要クラス
+
+| クラス | 説明 |
+|--------|------|
+| `ComServerProcessMonitor` | Windows Debug API (L2) を使用して COM サーバプロセスを監視 |
+| `ProcessInfo` | プロセス情報を保持するデータクラス (PID, イメージ名, 開始/終了時刻, 終了コード, 例外履歴等) |
+| `TrackedComObject` | COM オブジェクトをラップし、サーバプロセス情報へのアクセスを提供 |
+
+#### 主要関数
+
+| 関数 | 説明 |
+|------|------|
+| `CreateObjectWithTracking()` | プロセス監視付きで COM オブジェクトを作成 |
+| `GetActiveObjectWithTracking()` | 既存 COM オブジェクトを取得し、プロセス監視を付与 |
+| `get_global_monitor()` | グローバル監視インスタンスを取得/作成 |
+| `set_global_monitor()` | グローバル監視インスタンスを設定 (テスト用) |
+
+### 10.3 使用例
+
+```python
+from comtypes.client import CreateObjectWithTracking
+
+# プロセス監視付きで作成
+obj = CreateObjectWithTracking("Comtypes.DispRecordParamTest.1")
+
+# サーバプロセス情報取得
+print(f"Server PID: {obj.server_pid}")
+print(f"Server Image: {obj.server_info.image_name}")
+print(f"Start Time: {obj.server_info.start_time}")
+
+# 正常終了待ち
+exit_code = obj.wait_server_exit(timeout=30)
+print(f"Server exited with code: {exit_code}")
+
+# または強制終了
+obj.kill_server()
+
+# 通常の COM オブジェクトとしても使える
+result = obj.SomeMethod()
+```
+
+### 10.4 低レベル API: 手動でのサーバ起動・監視
+
+```python
+from comtypes.process_monitor import ComServerProcessMonitor
+
+monitor = ComServerProcessMonitor()
+
+# サーバをデバッガ付きで起動
+pid = monitor.launch_server("Server.exe /Automation")
+
+# プロセス情報取得
+info = monitor.get_process_info(pid)
+print(f"PID: {info.pid}, Image: {info.image_name}")
+
+# 例外監視 (デバッグイベントループで自動収集)
+# ...
+
+# 終了待機
+exit_code = monitor.wait_for_exit(pid, timeout=30)
+
+# クリーンアップ
+monitor.stop_monitoring()
+```
+
+### 10.5 既存コードとの統合
+
+`src/comtypes/client/__init__.py` に以下を追加エクスポート:
+
+```python
+from comtypes.process_monitor import (
+    ComServerProcessMonitor,
+    ProcessInfo,
+    TrackedComObject,
+    CreateObjectWithTracking,
+    GetActiveObjectWithTracking,
+    get_global_monitor,
+    set_global_monitor,
+)
+
+__all__ = [
+    # ... 既存のエクスポート ...
+    # Process monitoring
+    "ComServerProcessMonitor", "ProcessInfo", "TrackedComObject",
+    "CreateObjectWithTracking", "GetActiveObjectWithTracking",
+    "get_global_monitor", "set_global_monitor",
+]
+```
+
+### 10.6 テスト
+
+`src/comtypes/test/test_process_monitor.py` に単体テストを追加 (31テスト、全パス):
+
+- `ProcessInfo` データクラスのテスト
+- 例外名マッピングのテスト
+- `ComServerProcessMonitor` の基本機能テスト (起動、アタッチ、デタッチ、待機、終了)
+- `TrackedComObject` のラッパー機能テスト (委譲、プロセス情報取得、終了待機、強制終了)
+- グローバルモニタ関数のテスト
+- `CreateObjectWithTracking` / `GetActiveObjectWithTracking` の統合テスト
+
+### 10.7 既存テストスイートとの互換性
+
+全 924 テストがパス (skipped=47)。既存機能への影響なし。
+
+---
+
 *作成日: 2024年*
 *調査実施: comtypes 開発チーム*
+*更新日: 2024年 - COM サーバプロセス観察機構実装完了*
