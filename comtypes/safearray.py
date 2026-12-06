@@ -108,7 +108,7 @@ def _make_safearray_type(itemtype):
             Python lists, tuples, and array.array instances containing
             compatible item types can be passed to create
             one-dimensional arrays.  To create multidimensional arrays,
-            numpy arrays must be passed.
+            numpy arrays must be passed, or nested lists/tuples for 2D arrays.
             """
             if cls._vartype_ == VT_HRESULT:
                 raise TypeError(
@@ -127,6 +127,53 @@ def _make_safearray_type(itemtype):
             #
             # For VT_RECORD, extra must be a pointer to an IRecordInfo
             # describing the record.
+
+            # Check if value is a 2D array (nested list/tuple)
+            is_2d = (
+                isinstance(value, (list, tuple))
+                and len(value) > 0
+                and isinstance(value[0], (list, tuple))
+            )
+
+            if is_2d:
+                # Create a 2D SAFEARRAY
+                rows = len(value)
+                cols = len(value[0]) if rows > 0 else 0
+                # Verify all rows have the same length
+                for row in value:
+                    if len(row) != cols:
+                        raise ValueError(
+                            "All rows must have the same length for 2D array"
+                        )
+
+                rgsa = (_safearray.SAFEARRAYBOUND * 2)()
+                rgsa[0].cElements = rows
+                rgsa[0].lBound = 0
+                rgsa[1].cElements = cols
+                rgsa[1].lBound = 0
+
+                pa = _safearray.SafeArrayCreateEx(cls._vartype_, 2, rgsa, extra)
+                if not pa:
+                    if cls._vartype_ == VT_RECORD and extra is None:
+                        raise TypeError(
+                            "Cannot create SAFEARRAY type VT_RECORD without IRecordInfo."
+                        )
+                    raise MemoryError()
+
+                pa = cast(pa, cls)
+                ptr = POINTER(cls._itemtype_)()
+                _safearray.SafeArrayAccessData(pa, byref(ptr))
+                try:
+                    # SAFEARRAY uses column-major (Fortran) order
+                    # We need to transpose when filling
+                    for row_idx, row in enumerate(value):
+                        for col_idx, item in enumerate(row):
+                            # Calculate index in column-major order
+                            index = col_idx * rows + row_idx
+                            ptr[index] = item
+                finally:
+                    _safearray.SafeArrayUnaccessData(pa)
+                return pa
 
             # XXX How to specify the lbound (3. parameter to CreateVectorEx)?
             # XXX How to write tests for lbound != 0?

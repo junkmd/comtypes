@@ -507,6 +507,21 @@ class tagVARIANT(Structure):
             CopyComPointer(value, byref(self._))
             self.vt = VT_UNKNOWN
         elif isinstance(value, (list, tuple)):
+            # Check for nested sequences (potential 2D array or jagged array)
+            if len(value) > 0 and isinstance(value[0], (list, tuple)):
+                # Validate it's a proper 2D rectangular array
+                num_cols = len(value[0])
+                for i, row_data in enumerate(value):
+                    if not isinstance(row_data, (list, tuple)):
+                        raise TypeError(
+                            f"Element {i} is not a sequence; cannot create jagged array. "
+                            f"For 2D arrays, all elements must be sequences of the same length."
+                        )
+                    if len(row_data) != num_cols:
+                        raise ValueError(
+                            f"Row {i} has length {len(row_data)} but expected {num_cols}; "
+                            f"all rows must have the same length for 2D array."
+                        )
             obj = _midlSAFEARRAY(VARIANT).create(value)
             memmove(byref(self._), byref(obj), sizeof(obj))
             self.vt = VT_ARRAY | obj._vartype_
