@@ -670,6 +670,16 @@ class tagTLIBATTR(ctypes.Structure):
         wMinorVerNum: int
         wLibFlags: int
 
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 4437
+        ("guid", GUID),
+        ("lcid", LCID),
+        ("syskind", SYSKIND),
+        ("wMajorVerNum", WORD),
+        ("wMinorVerNum", WORD),
+        ("wLibFlags", WORD),
+    ]
+
     def __repr__(self):
         return f"TLIBATTR(GUID={self.guid}, Version={self.wMajorVerNum}.{self.wMinorVerNum}, LCID={self.lcid}, FLags=0x{self.wLibFlags:x})"
 
@@ -759,6 +769,13 @@ class tagBINDPTR(ctypes.Union):
         lpvardesc: _Pointer["VARDESC"]
         lptcomp: ITypeComp
 
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 3075
+        ("lpfuncdesc", POINTER(FUNCDESC)),
+        ("lpvardesc", POINTER(VARDESC)),
+        ("lptcomp", POINTER(ITypeComp)),
+    ]
+
 
 BINDPTR = tagBINDPTR
 
@@ -769,6 +786,8 @@ class tagTYPEDESC(ctypes.Structure):
         _: "N11tagTYPEDESC5DOLLAR_203E"
         vt: int
 
+    _anonymous_ = ("_",)
+
 
 TYPEDESC = tagTYPEDESC
 
@@ -778,6 +797,12 @@ class tagIDLDESC(ctypes.Structure):
     if TYPE_CHECKING:
         dwReserved: int
         wIDLFlags: int
+
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 633
+        ("dwReserved", ULONG_PTR),
+        ("wIDLFlags", USHORT),
+    ]
 
 
 IDLDESC = tagIDLDESC
@@ -1090,16 +1115,6 @@ class IProvideClassInfo2(IProvideClassInfo):
 ################################################################
 # Structure fields
 
-tagTLIBATTR._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 4437
-    ("guid", GUID),
-    ("lcid", LCID),
-    ("syskind", SYSKIND),
-    ("wMajorVerNum", WORD),
-    ("wMinorVerNum", WORD),
-    ("wLibFlags", WORD),
-]
-
 
 class N11tagTYPEDESC5DOLLAR_203E(ctypes.Union):
     # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 584
@@ -1108,25 +1123,73 @@ class N11tagTYPEDESC5DOLLAR_203E(ctypes.Union):
         lpadesc: _Pointer[tagARRAYDESC]
         hreftype: int
 
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 584
+        ("lptdesc", POINTER(tagTYPEDESC)),
+        ("lpadesc", POINTER(tagARRAYDESC)),
+        ("hreftype", HREFTYPE),
+    ]
 
-N11tagTYPEDESC5DOLLAR_203E._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 584
-    ("lptdesc", POINTER(tagTYPEDESC)),
-    ("lpadesc", POINTER(tagARRAYDESC)),
-    ("hreftype", HREFTYPE),
-]
-tagTYPEDESC._anonymous_ = ("_",)
-tagTYPEDESC._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 582
-    # Unnamed field renamed to '_'
-    ("_", N11tagTYPEDESC5DOLLAR_203E),
-    ("vt", VARTYPE),
-]
-tagIDLDESC._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 633
-    ("dwReserved", ULONG_PTR),
-    ("wIDLFlags", USHORT),
-]
+
+class N10tagVARDESC5DOLLAR_205E(ctypes.Union):
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 807
+    if TYPE_CHECKING:
+        oInst: int
+        lpvarValue: _Pointer[VARIANT]
+
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 807
+        ("oInst", DWORD),
+        ("lpvarValue", POINTER(VARIANT)),
+    ]
+
+
+class tagELEMDESC(ctypes.Structure):
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 661
+    if TYPE_CHECKING:
+        tdesc: TYPEDESC
+        _: "N11tagELEMDESC5DOLLAR_204E"
+
+
+class N11tagELEMDESC5DOLLAR_204E(ctypes.Union):
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 663
+    if TYPE_CHECKING:
+        idldesc: IDLDESC
+        paramdesc: "PARAMDESC"
+
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 663
+        ("idldesc", IDLDESC),
+        ("paramdesc", PARAMDESC),
+    ]
+
+
+class tagPARAMDESC(ctypes.Structure):
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 609
+    if TYPE_CHECKING:
+        pparamdescex: "_Pointer[tagPARAMDESCEX]"
+        wParamFlags: int
+
+
+class tagPARAMDESCEX(ctypes.Structure):
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 601
+    if TYPE_CHECKING:
+        cBytes: int
+        varDefaultValue: VARIANTARG
+
+    _fields_ = [
+        # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 601
+        ("cBytes", DWORD),
+        ("varDefaultValue", VARIANTARG),
+    ]
+
+
+LPPARAMDESCEX = POINTER(tagPARAMDESCEX)
+PARAMDESC = tagPARAMDESC
+ELEMDESC = tagELEMDESC
+
+
+# Now define _fields_ for structures with forward references
 tagTYPEATTR._fields_ = [
     # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 672
     ("guid", GUID),
@@ -1149,88 +1212,6 @@ tagTYPEATTR._fields_ = [
     ("idldescType", IDLDESC),
 ]
 
-
-class N10tagVARDESC5DOLLAR_205E(ctypes.Union):
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 807
-    if TYPE_CHECKING:
-        oInst: int
-        lpvarValue: _Pointer[VARIANT]
-
-
-N10tagVARDESC5DOLLAR_205E._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 807
-    ("oInst", DWORD),
-    ("lpvarValue", POINTER(VARIANT)),
-]
-
-
-class tagELEMDESC(ctypes.Structure):
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 661
-    if TYPE_CHECKING:
-        tdesc: TYPEDESC
-        _: "N11tagELEMDESC5DOLLAR_204E"
-
-
-class N11tagELEMDESC5DOLLAR_204E(ctypes.Union):
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 663
-    if TYPE_CHECKING:
-        idldesc: IDLDESC
-        paramdesc: "PARAMDESC"
-
-
-class tagPARAMDESC(ctypes.Structure):
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 609
-    if TYPE_CHECKING:
-        pparamdescex: "_Pointer[tagPARAMDESCEX]"
-        wParamFlags: int
-
-
-class tagPARAMDESCEX(ctypes.Structure):
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 601
-    if TYPE_CHECKING:
-        cBytes: int
-        varDefaultValue: VARIANTARG
-
-
-LPPARAMDESCEX = POINTER(tagPARAMDESCEX)
-
-tagPARAMDESC._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 609
-    ("pparamdescex", LPPARAMDESCEX),
-    ("wParamFlags", USHORT),
-]
-PARAMDESC = tagPARAMDESC
-
-N11tagELEMDESC5DOLLAR_204E._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 663
-    ("idldesc", IDLDESC),
-    ("paramdesc", PARAMDESC),
-]
-tagELEMDESC._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 661
-    ("tdesc", TYPEDESC),
-    # Unnamed field renamed to '_'
-    ("_", N11tagELEMDESC5DOLLAR_204E),
-]
-ELEMDESC = tagELEMDESC
-
-tagVARDESC._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 803
-    ("memid", MEMBERID),
-    ("lpstrSchema", LPOLESTR),
-    # Unnamed field renamed to '_'
-    ("_", N10tagVARDESC5DOLLAR_205E),
-    ("elemdescVar", ELEMDESC),
-    ("wVarFlags", WORD),
-    ("varkind", VARKIND),
-]
-tagBINDPTR._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 3075
-    ("lpfuncdesc", POINTER(FUNCDESC)),
-    ("lpvardesc", POINTER(VARDESC)),
-    ("lptcomp", POINTER(ITypeComp)),
-]
-
 tagFUNCDESC._fields_ = [
     # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 769
     ("memid", MEMBERID),
@@ -1247,18 +1228,36 @@ tagFUNCDESC._fields_ = [
     ("wFuncFlags", WORD),
 ]
 
-tagPARAMDESCEX._fields_ = [
-    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 601
-    ("cBytes", DWORD),
-    ("varDefaultValue", VARIANTARG),
+tagVARDESC._fields_ = [
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 803
+    ("memid", MEMBERID),
+    ("lpstrSchema", LPOLESTR),
+    # Unnamed field renamed to '_'
+    ("_", N10tagVARDESC5DOLLAR_205E),
+    ("elemdescVar", ELEMDESC),
+    ("wVarFlags", WORD),
+    ("varkind", VARKIND),
 ]
 
+tagTYPEDESC._fields_ = [
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 582
+    # Unnamed field renamed to '_'
+    ("_", N11tagTYPEDESC5DOLLAR_203E),
+    ("vt", VARTYPE),
+]
 
-# isort: off
-from comtypes._safearray import tagSAFEARRAYBOUND as tagSAFEARRAYBOUND
-from comtypes._safearray import SAFEARRAYBOUND
-# isort: on
+tagELEMDESC._fields_ = [
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 661
+    ("tdesc", TYPEDESC),
+    # Unnamed field renamed to '_'
+    ("_", N11tagELEMDESC5DOLLAR_204E),
+]
 
+tagPARAMDESC._fields_ = [
+    # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 609
+    ("pparamdescex", LPPARAMDESCEX),
+    ("wParamFlags", USHORT),
+]
 
 tagARRAYDESC._fields_ = [
     # C:/Programme/gccxml/bin/Vc71/PlatformSDK/oaidl.h 594
