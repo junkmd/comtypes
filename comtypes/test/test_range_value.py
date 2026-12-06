@@ -213,7 +213,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
         (characterization test). The dispinterface and dynamic paths work correctly.
         """
         rng = self.app.Range("A1:C3")
-        test_data = ((1, 2, 3), (4, 5, 6), (7, 8, 9))
+        test_data = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -232,7 +232,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
         (characterization test). The dispinterface and dynamic paths work correctly.
         """
         rng = self.app.Range("A5:C6")
-        mixed_data = ((1, "two", 3.0), (4, "five", 6.0))
+        mixed_data = ((1.0, "two", 3.0), (4.0, "five", 6.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -270,7 +270,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
         (characterization test). The dispinterface and dynamic paths work correctly.
         """
         rng = self.app.Range("A10:A12")
-        single_col = ((1,), (2,), (3,))
+        single_col = ((1.0,), (2.0,), (3.0,))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -289,7 +289,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
         (characterization test). The dispinterface and dynamic paths work correctly.
         """
         rng = self.app.Range("A14:B16")
-        test_data2 = ((10, 20), (30, 40), (50, 60))
+        test_data2 = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -303,7 +303,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
 
     def test_value_empty_tuple_round_trips_2d_array_dual(self):
         rng = self.app.Range("A1:C3")
-        test_data = ((1, 2, 3), (4, 5, 6), (7, 8, 9))
+        test_data = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -317,7 +317,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
 
     def test_value_empty_slice_round_trips_2d_array_dual(self):
         rng = self.app.Range("A1:C3")
-        test_data = ((10, 20), (30, 40), (50, 60))
+        test_data = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -331,7 +331,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
 
     def test_value_mixed_types_dual(self):
         rng = self.app.Range("A1:B2")
-        mixed_data = ((1, "two", 3.0), (4, "five", 6.0))
+        mixed_data = ((1.0, "two", 3.0), (4.0, "five", 6.0))
         with self.assertRaises(
             TypeError,
             msg=(
@@ -359,7 +359,7 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
 
     def test_value_single_column_dual(self):
         rng = self.app.Range("A1:A3")
-        single_col = ((1,), (2,), (3,))
+        single_col = ((1.0,), (2.0,), (3.0,))
         with self.assertRaises(
             TypeError,
             msg=(
