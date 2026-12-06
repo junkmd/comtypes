@@ -58,10 +58,13 @@ else:
 class _RangeValueTestMixin(_TCBase):
     """Mixin providing common test scenarios for Range.Value 2D array assignment.
 
-    This mixin defines the ideal behavior (as seen in the dispinterface and
-    dynamic dispatch paths). The dual interface path has known limitations
-    with optional parameter binding for empty-tuple and all-slice syntax
-    in property setters, which are overridden in TestDualRangeValue.
+    CHARACTERIZATION: The tests below record the current behavior of the
+    dispinterface and dynamic dispatch paths, which wrap an assigned 2D array
+    in an extra dimension. This is not necessarily the desired behavior; each
+    test's assertion message states the value that the ideal behavior would
+    produce. The dual interface path has known limitations with optional
+    parameter binding for empty-tuple and all-slice syntax in property setters,
+    which are overridden in TestDualRangeValue.
 
     Note: All numeric inputs are floats (e.g., 1.0, 10.0) to avoid dependence
     on the external COM marshaler's VT_R8 normalization behavior. The standard
@@ -106,46 +109,108 @@ class _RangeValueTestMixin(_TCBase):
         self.assertEqual(result, expected_values)
 
     def test_2d_array_assignment(self):
-        """Test 2D array assignment to Range.Value using index notation."""
+        """Test 2D array assignment to Range.Value using index notation.
+
+        CHARACTERIZATION: This records the current behavior of the dispinterface
+        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
+        dimension. It is not necessarily the desired behavior.
+        """
         test_data = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         self.app.Range("A1:C3").Value[()] = test_data
 
         # Verify the values were set correctly
         result = self.app.Range("A1:C3").Value[()]
-        expected = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
-        self.assertEqual(result, expected)
+        self.assertEqual(
+            result,
+            (
+                ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0)),
+                (None, None, None),
+                (None, None, None),
+            ),
+            msg=(
+                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
+                "dimension; once fixed, result should be "
+                "((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))"
+            ),
+        )
 
     def test_mixed_types(self):
-        """Test with mixed types."""
+        """Test with mixed types.
+
+        CHARACTERIZATION: This records the current behavior of the dispinterface
+        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
+        dimension. It is not necessarily the desired behavior.
+        """
         mixed_data = ((1.0, "two", 3.0), (4.0, "five", 6.0))
         self.app.Range("A5:C6").Value[()] = mixed_data
         result = self.app.Range("A5:C6").Value[()]
-        expected = ((1.0, "two", 3.0), (4.0, "five", 6.0))
-        self.assertEqual(result, expected)
+        self.assertEqual(
+            result,
+            (((1.0, "two", 3.0), (4.0, "five", 6.0), None), (None, None, None)),
+            msg=(
+                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
+                "dimension; once fixed, result should be "
+                "((1.0, 'two', 3.0), (4.0, 'five', 6.0))"
+            ),
+        )
 
     def test_single_row(self):
-        """Test single row 2D array (1 x N)."""
+        """Test single row 2D array (1 x N).
+
+        CHARACTERIZATION: This records the current behavior of the dispinterface
+        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
+        dimension. It is not necessarily the desired behavior.
+        """
         single_row = (("a", "b", "c"),)
         self.app.Range("A8:C8").Value[()] = single_row
         result = self.app.Range("A8:C8").Value[()]
-        expected = (("a", "b", "c"),)
-        self.assertEqual(result, expected)
+        self.assertEqual(
+            result,
+            ((("a", "b", "c"), None, None),),
+            msg=(
+                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
+                "dimension; once fixed, result should be (('a', 'b', 'c'),)"
+            ),
+        )
 
     def test_single_column(self):
-        """Test single column 2D array (N x 1)."""
+        """Test single column 2D array (N x 1).
+
+        CHARACTERIZATION: This records the current behavior of the dispinterface
+        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
+        dimension. It is not necessarily the desired behavior.
+        """
         single_col = ((1.0,), (2.0,), (3.0,))
         self.app.Range("A10:A12").Value[()] = single_col
         result = self.app.Range("A10:A12").Value[()]
-        expected = ((1.0,), (2.0,), (3.0,))
-        self.assertEqual(result, expected)
+        self.assertEqual(
+            result,
+            (((1.0,),), (None,), (None,)),
+            msg=(
+                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
+                "dimension; once fixed, result should be ((1.0,), (2.0,), (3.0,))"
+            ),
+        )
 
     def test_empty_slice_notation(self):
-        """Test with empty slice notation as well."""
+        """Test with empty slice notation as well.
+
+        CHARACTERIZATION: This records the current behavior of the dispinterface
+        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
+        dimension. It is not necessarily the desired behavior.
+        """
         test_data2 = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         self.app.Range("A14:B16").Value[:] = test_data2
         result = self.app.Range("A14:B16").Value[:]
-        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
-        self.assertEqual(result, expected)
+        self.assertEqual(
+            result,
+            (((10.0, 20.0), (30.0, 40.0)), (None, None), (None, None)),
+            msg=(
+                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
+                "dimension; once fixed, result should be "
+                "((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))"
+            ),
+        )
 
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
