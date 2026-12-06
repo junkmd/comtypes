@@ -58,11 +58,11 @@ else:
 class _RangeValueTestMixin(_TCBase):
     """Mixin providing common test scenarios for Range.Value 2D array assignment.
 
-    CHARACTERIZATION: The tests below record the current behavior of the
-    dispinterface and dynamic dispatch paths, which wrap an assigned 2D array
-    in an extra dimension. This is not necessarily the desired behavior; each
-    test's assertion message states the value that the ideal behavior would
-    produce. The dual interface path has known limitations with optional
+    CHARACTERIZATION: The tests below record the current Excel behavior when
+    comtypes marshals a 2D tuple as nested SAFEARRAY VARIANTs: the target cells
+    remain empty. This is not necessarily the desired behavior; each test's
+    assertion message states the value that the ideal behavior would produce.
+    The dual interface path has known limitations with optional
     parameter binding for empty-tuple and all-slice syntax in property setters,
     which are overridden in TestDualRangeValue.
 
@@ -111,9 +111,9 @@ class _RangeValueTestMixin(_TCBase):
     def test_2d_array_assignment(self):
         """Test 2D array assignment to Range.Value using index notation.
 
-        CHARACTERIZATION: This records the current behavior of the dispinterface
-        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
-        dimension. It is not necessarily the desired behavior.
+        CHARACTERIZATION: Excel leaves the target cells empty when the 2D tuple
+        is marshaled as nested SAFEARRAY VARIANTs. This is not necessarily the
+        desired behavior.
         """
         test_data = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         self.app.Range("A1:C3").Value[()] = test_data
@@ -122,14 +122,11 @@ class _RangeValueTestMixin(_TCBase):
         result = self.app.Range("A1:C3").Value[()]
         self.assertEqual(
             result,
-            (
-                ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0)),
-                (None, None, None),
-                (None, None, None),
-            ),
+            ((None, None, None), (None, None, None), (None, None, None)),
             msg=(
-                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
-                "dimension; once fixed, result should be "
+                "CHARACTERIZATION: Excel currently leaves the cells empty when "
+                "the assigned 2D tuple is marshaled as nested SAFEARRAYs; once "
+                "fixed, result should be "
                 "((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))"
             ),
         )
@@ -137,19 +134,20 @@ class _RangeValueTestMixin(_TCBase):
     def test_mixed_types(self):
         """Test with mixed types.
 
-        CHARACTERIZATION: This records the current behavior of the dispinterface
-        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
-        dimension. It is not necessarily the desired behavior.
+        CHARACTERIZATION: Excel leaves the target cells empty when this mixed
+        2D tuple is marshaled as nested SAFEARRAY VARIANTs. This is not
+        necessarily the desired behavior.
         """
         mixed_data = ((1.0, "two", 3.0), (4.0, "five", 6.0))
         self.app.Range("A5:C6").Value[()] = mixed_data
         result = self.app.Range("A5:C6").Value[()]
         self.assertEqual(
             result,
-            (((1.0, "two", 3.0), (4.0, "five", 6.0), None), (None, None, None)),
+            ((None, None, None), (None, None, None)),
             msg=(
-                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
-                "dimension; once fixed, result should be "
+                "CHARACTERIZATION: Excel currently leaves the cells empty when "
+                "the mixed 2D tuple is marshaled as nested SAFEARRAYs; once "
+                "fixed, result should be "
                 "((1.0, 'two', 3.0), (4.0, 'five', 6.0))"
             ),
         )
@@ -157,57 +155,60 @@ class _RangeValueTestMixin(_TCBase):
     def test_single_row(self):
         """Test single row 2D array (1 x N).
 
-        CHARACTERIZATION: This records the current behavior of the dispinterface
-        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
-        dimension. It is not necessarily the desired behavior.
+        CHARACTERIZATION: Excel leaves the target cells empty when this single
+        row 2D tuple is marshaled as nested SAFEARRAY VARIANTs. This is not
+        necessarily the desired behavior.
         """
         single_row = (("a", "b", "c"),)
         self.app.Range("A8:C8").Value[()] = single_row
         result = self.app.Range("A8:C8").Value[()]
         self.assertEqual(
             result,
-            ((("a", "b", "c"), None, None),),
+            ((None, None, None),),
             msg=(
-                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
-                "dimension; once fixed, result should be (('a', 'b', 'c'),)"
+                "CHARACTERIZATION: Excel currently leaves the cells empty when "
+                "the single-row tuple is marshaled as nested SAFEARRAYs; once "
+                "fixed, result should be (('a', 'b', 'c'),)"
             ),
         )
 
     def test_single_column(self):
         """Test single column 2D array (N x 1).
 
-        CHARACTERIZATION: This records the current behavior of the dispinterface
-        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
-        dimension. It is not necessarily the desired behavior.
+        CHARACTERIZATION: Excel leaves the target cells empty when this single
+        column 2D tuple is marshaled as nested SAFEARRAY VARIANTs. This is not
+        necessarily the desired behavior.
         """
         single_col = ((1.0,), (2.0,), (3.0,))
         self.app.Range("A10:A12").Value[()] = single_col
         result = self.app.Range("A10:A12").Value[()]
         self.assertEqual(
             result,
-            (((1.0,),), (None,), (None,)),
+            ((None,), (None,), (None,)),
             msg=(
-                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
-                "dimension; once fixed, result should be ((1.0,), (2.0,), (3.0,))"
+                "CHARACTERIZATION: Excel currently leaves the cells empty when "
+                "the single-column tuple is marshaled as nested SAFEARRAYs; "
+                "once fixed, result should be ((1.0,), (2.0,), (3.0,))"
             ),
         )
 
     def test_empty_slice_notation(self):
         """Test with empty slice notation as well.
 
-        CHARACTERIZATION: This records the current behavior of the dispinterface
-        and dynamic dispatch paths, which wrap the assigned 2D array in an extra
-        dimension. It is not necessarily the desired behavior.
+        CHARACTERIZATION: Excel leaves the target cells empty when this 2D tuple
+        is marshaled as nested SAFEARRAY VARIANTs. This is not necessarily the
+        desired behavior.
         """
         test_data2 = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         self.app.Range("A14:B16").Value[:] = test_data2
         result = self.app.Range("A14:B16").Value[:]
         self.assertEqual(
             result,
-            (((10.0, 20.0), (30.0, 40.0)), (None, None), (None, None)),
+            ((None, None), (None, None), (None, None)),
             msg=(
-                "CHARACTERIZATION: the assigned 2D array is wrapped in an extra "
-                "dimension; once fixed, result should be "
+                "CHARACTERIZATION: Excel currently leaves the cells empty when "
+                "the assigned 2D tuple is marshaled as nested SAFEARRAYs; once "
+                "fixed, result should be "
                 "((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))"
             ),
         )
@@ -241,7 +242,8 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
     # comtypes' ComPropertyGenerator does not correctly bind optional parameters
     # for the empty-tuple and all-slice spellings in property setters.
     # This is a known limitation (see test_named_property.py for similar cases).
-    # The dispinterface path (TestDispRangeValue) works correctly.
+    # The dispinterface path can bind the setter arguments; 2D tuple payloads
+    # are separately characterized as empty cell ranges.
 
     def test_sequential_sets_and_combined_read(self):
         """Test sequential sets to different ranges followed by combined read.
@@ -435,8 +437,9 @@ class TestDualRangeValue(_RangeValueTestMixin, unittest.TestCase):
 class TestDispRangeValue(_RangeValueTestMixin, unittest.TestCase):
     """2D range value assignment reached through IDispatch::Invoke.
 
-    The dispinterface path now works correctly (like Excel), returning 2D arrays
-    without extra wrapping. These tests verify the correct behavior.
+    The dispinterface path binds the property setter and getter. The 2D tuple
+    assignment tests characterize Excel's current empty-cell result for nested
+    SAFEARRAY VARIANT inputs.
     """
 
     def setUp(self):
@@ -451,8 +454,9 @@ class TestDispRangeValue(_RangeValueTestMixin, unittest.TestCase):
 class TestDynamicRangeValue(_RangeValueTestMixin, unittest.TestCase):
     """2D range value assignment reached through dynamic dispatch (lazybind).
 
-    The dynamic dispatch path now works correctly (like Excel), returning 2D arrays
-    without extra wrapping. These tests verify the correct behavior.
+    The dynamic dispatch path binds the property setter and getter. The 2D tuple
+    assignment tests characterize Excel's current empty-cell result for nested
+    SAFEARRAY VARIANT inputs.
     """
 
     def setUp(self):

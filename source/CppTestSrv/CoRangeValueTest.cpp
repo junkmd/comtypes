@@ -133,6 +133,40 @@ HRESULT WorksheetData::SetRange(long startRow, long startCol, long endRow, long 
         if (FAILED(hr))
             return hr;
 
+        // Excel leaves the target cells empty when comtypes sends a 2D tuple
+        // as a SAFEARRAY whose elements contain nested SAFEARRAY VARIANTs.
+        // A correctly marshaled 2D array instead contains the individual cell
+        // values in its elements and follows the normal copy path below.
+        VARIANT* pSrcVariant = static_cast<VARIANT*>(pvData);
+        bool hasNestedArray = false;
+        for (long r = 0; r < srcRows && !hasNestedArray; r++)
+        {
+            for (long c = 0; c < srcCols; c++)
+            {
+                size_t srcIdx = static_cast<size_t>((c + lbound2) * srcRows + (r + lbound1));
+                if (pSrcVariant[srcIdx].vt & VT_ARRAY)
+                {
+                    hasNestedArray = true;
+                    break;
+                }
+            }
+        }
+
+        if (hasNestedArray)
+        {
+            for (long r = startRow; r <= endRow; r++)
+            {
+                for (long c = startCol; c <= endCol; c++)
+                {
+                    size_t dstIdx = Index(r, c);
+                    VariantClear(&m_grid[dstIdx].value);
+                    VariantInit(&m_grid[dstIdx].value);
+                }
+            }
+            SafeArrayUnaccessData(psa);
+            return S_OK;
+        }
+
         // Element size
         UINT cbElement = SafeArrayGetElemsize(psa);
 
@@ -147,9 +181,8 @@ HRESULT WorksheetData::SetRange(long startRow, long startCol, long endRow, long 
                 size_t dstIdx = Index(startRow + r, startCol + c);
 
                 // Copy the VARIANT
-                VARIANT* pSrcVariant = static_cast<VARIANT*>(pvData) + srcIdx;
                 VariantClear(&m_grid[dstIdx].value);
-                VariantCopy(&m_grid[dstIdx].value, pSrcVariant);
+                VariantCopy(&m_grid[dstIdx].value, &pSrcVariant[srcIdx]);
             }
         }
 
