@@ -20,6 +20,7 @@
 #include "CoCoClassParamTest.h"
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
+#include "CoRangeValueTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -116,6 +117,18 @@ CFactoryData g_FactoryDataArray[] =
 		L"[out] record ownership test component",
 		L"Comtypes.OutRecordTest.1",
 		L"Comtypes.OutRecordTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoRangeValueTestRange, CCoRangeValueTestRange::CreateInstance,
+		L"Range-like object for the 2D range value tests",
+		L"Comtypes.RangeValueTestRange.1",
+		L"Comtypes.RangeValueTestRange",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoRangeValueTest, CCoRangeValueTest::CreateInstance,
+		L"Application-like object for the 2D range value tests",
+		L"Comtypes.RangeValueTest.1",
+		L"Comtypes.RangeValueTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;
