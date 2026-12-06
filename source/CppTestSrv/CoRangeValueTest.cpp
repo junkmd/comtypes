@@ -213,11 +213,63 @@ HRESULT __stdcall CCoRangeValueTestRange::get_Value(VARIANT index, VARIANT* resu
 // Excel's signature and MIDL requirements).  comtypes' bound_named_property
 // and lazybind.NamedProperty both pass the value as the last argument for
 // the empty-tuple and all-slice spellings.
+//
+// Excel converts 1D arrays to 2D arrays with a single row.  This test double
+// mimics that behavior so that 1D array assignments round-trip correctly.
 HRESULT __stdcall CCoRangeValueTestRange::put_Value(VARIANT index, VARIANT value)
 {
 	trace("put_Value called") ;
 
 	VariantClear(&m_value) ;
+
+	// If the value is a 1D SAFEARRAY, convert it to 2D with 1 row (like Excel does)
+	if ((value.vt & VT_ARRAY) && !(value.vt & VT_BYREF))
+	{
+		SAFEARRAY* psa = value.parray;
+		if (psa && SafeArrayGetDim(psa) == 1)
+		{
+			// Get the 1D array bounds
+			LONG lbound, ubound;
+			SafeArrayGetLBound(psa, 1, &lbound);
+			SafeArrayGetUBound(psa, 1, &ubound);
+			LONG count = ubound - lbound + 1;
+
+			// Create a 2D SAFEARRAY with 1 row and 'count' columns
+			SAFEARRAYBOUND bounds[2] = {{1, 0}, {static_cast<ULONG>(count), 0}};
+			SAFEARRAY* psa2d = SafeArrayCreateEx(value.vt & ~VT_ARRAY, 2, bounds, NULL);
+			if (psa2d)
+			{
+				// Copy data from 1D to 2D (row 0, columns 0..count-1)
+				void* pvSrc = NULL;
+				void* pvDst = NULL;
+				HRESULT hr = SafeArrayAccessData(psa, &pvSrc);
+				if (SUCCEEDED(hr))
+				{
+					hr = SafeArrayAccessData(psa2d, &pvDst);
+					if (SUCCEEDED(hr))
+					{
+						// Element size
+						UINT cbElement = SafeArrayGetElemsize(psa);
+						memcpy(pvDst, pvSrc, count * cbElement);
+						SafeArrayUnaccessData(psa2d);
+					}
+					SafeArrayUnaccessData(psa);
+				}
+
+				if (SUCCEEDED(hr))
+				{
+					VARIANT v2d;
+					VariantInit(&v2d);
+					v2d.vt = value.vt;
+					v2d.parray = psa2d;
+					VariantCopy(&m_value, &v2d);
+					return S_OK;
+				}
+				SafeArrayDestroy(psa2d);
+			}
+		}
+	}
+
 	return VariantCopy(&m_value, &value) ;
 }
 

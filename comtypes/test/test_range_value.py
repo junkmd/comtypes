@@ -108,6 +108,25 @@ class TestDualRangeValue(unittest.TestCase):
         expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
         self.assertEqual(result, expected)
 
+    def test_value_1d_array_empty_tuple(self):
+        # Test 1D array (flat tuple) assignment like Excel's A1:C1
+        rng = self.app.Range("A1:C1")
+        test_data = (10, "20", 31.4)
+        rng.Value[()] = test_data
+        result = rng.Value[()]
+        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
+        expected = ((10, "20", 31.4),)
+        self.assertEqual(result, expected)
+
+    def test_value_1d_array_empty_slice(self):
+        # Test 1D array with empty slice syntax
+        rng = self.app.Range("A1:C1")
+        test_data = ("3", "2", "1")
+        rng.Value[:] = test_data
+        result = rng.Value[:]
+        expected = (("3", "2", "1"),)
+        self.assertEqual(result, expected)
+
     # The following tests are expected to fail for the dual interface because
     # comtypes' ComPropertyGenerator does not correctly bind optional parameters
     # for the empty-tuple and all-slice spellings in property setters.
@@ -246,6 +265,25 @@ class TestDispRangeValue(unittest.TestCase):
         expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
         self.assertEqual(result, expected)
 
+    def test_value_1d_array_empty_tuple(self):
+        # Test 1D array (flat tuple) assignment like Excel's A1:C1
+        rng = self.app.Range("A1:C1")
+        test_data = (10, "20", 31.4)
+        rng.Value[()] = test_data
+        result = rng.Value[()]
+        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
+        expected = ((10, "20", 31.4),)
+        self.assertEqual(result, expected)
+
+    def test_value_1d_array_empty_slice(self):
+        # Test 1D array with empty slice syntax
+        rng = self.app.Range("A1:C1")
+        test_data = ("3", "2", "1")
+        rng.Value[:] = test_data
+        result = rng.Value[:]
+        expected = (("3", "2", "1"),)
+        self.assertEqual(result, expected)
+
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class TestDynamicRangeValue(unittest.TestCase):
@@ -306,6 +344,25 @@ class TestDynamicRangeValue(unittest.TestCase):
         rng.Value[()] = test_data
         result = rng.Value()
         expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
+        self.assertEqual(result, expected)
+
+    def test_value_1d_array_empty_tuple(self):
+        # Test 1D array (flat tuple) assignment like Excel's A1:C1
+        rng = self.app.Range("A1:C1")
+        test_data = (10, "20", 31.4)
+        rng.Value[()] = test_data
+        result = rng.Value[()]
+        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
+        expected = ((10, "20", 31.4),)
+        self.assertEqual(result, expected)
+
+    def test_value_1d_array_empty_slice(self):
+        # Test 1D array with empty slice syntax
+        rng = self.app.Range("A1:C1")
+        test_data = ("3", "2", "1")
+        rng.Value[:] = test_data
+        result = rng.Value[:]
+        expected = (("3", "2", "1"),)
         self.assertEqual(result, expected)
 
 
