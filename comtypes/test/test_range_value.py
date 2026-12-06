@@ -62,70 +62,69 @@ class TestDualRangeValue(unittest.TestCase):
         # The returned object should support the Range-like interface
         self.assertTrue(hasattr(rng, "Value"))
 
-    def test_value_empty_tuple_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
+    def test_sequential_sets_and_combined_read(self):
+        """Test sequential sets to different ranges followed by combined read.
+
+        This mirrors the Excel test pattern: set A1:C1, A2:C2, A3:C3 separately,
+        then read A1:C3 as a combined 3x3 array.
+        """
+        # Test with empty-tuple argument
+        self.app.Range("A1:C1").Value[()] = (10, "20", 31.4)
+        self.app.Range("A2:C2").Value[()] = ("x", "y", "z")
+        # Test with empty slice argument
+        self.app.Range("A3:C3").Value[:] = ("3", "2", "1")
+
+        # call property to retrieve value
+        expected_values = ((10.0, 20.0, 31.4), ("x", "y", "z"), (3.0, 2.0, 1.0))
+
+        # index with empty tuple
+        result = self.app.Range("A1:C3").Value[()]
+        self.assertEqual(result, expected_values)
+
+        # index with empty slice
+        result = self.app.Range("A1:C3").Value[:]
+        self.assertEqual(result, expected_values)
+
+        # call syntax
+        result = self.app.Range("A1:C3").Value()
+        self.assertEqual(result, expected_values)
+
+    def test_2d_array_assignment(self):
+        """Test 2D array assignment to Range.Value using index notation."""
         test_data = ((1, 2, 3), (4, 5, 6), (7, 8, 9))
-        rng.Value[()] = test_data
-        result = rng.Value[()]
-        # Excel converts numbers to floats
-        expected = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
-        self.assertEqual(result, expected)
+        self.app.Range("A1:C3").Value[()] = test_data
 
-    def test_value_empty_slice_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((10, 20), (30, 40), (50, 60))
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
-        self.assertEqual(result, expected)
+        # Verify the values were set correctly
+        result = self.app.Range("A1:C3").Value[()]
+        self.assertEqual(result, ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0)))
 
-    def test_value_mixed_types(self):
-        rng = self.app.Range("A1:B2")
+    def test_mixed_types(self):
+        """Test with mixed types."""
         mixed_data = ((1, "two", 3.0), (4, "five", 6.0))
-        rng.Value[()] = mixed_data
-        result = rng.Value[()]
+        self.app.Range("A5:C6").Value[()] = mixed_data
+        result = self.app.Range("A5:C6").Value[()]
         self.assertEqual(result, ((1.0, "two", 3.0), (4.0, "five", 6.0)))
 
-    def test_value_single_row(self):
-        rng = self.app.Range("A1:C1")
+    def test_single_row(self):
+        """Test single row 2D array (1 x N)."""
         single_row = (("a", "b", "c"),)
-        rng.Value[()] = single_row
-        result = rng.Value[()]
+        self.app.Range("A8:C8").Value[()] = single_row
+        result = self.app.Range("A8:C8").Value[()]
         self.assertEqual(result, (("a", "b", "c"),))
 
-    def test_value_single_column(self):
-        rng = self.app.Range("A1:A3")
+    def test_single_column(self):
+        """Test single column 2D array (N x 1)."""
         single_col = ((1,), (2,), (3,))
-        rng.Value[()] = single_col
-        result = rng.Value[()]
+        self.app.Range("A10:A12").Value[()] = single_col
+        result = self.app.Range("A10:A12").Value[()]
         self.assertEqual(result, ((1.0,), (2.0,), (3.0,)))
 
-    def test_value_call_syntax(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((1, 2), (3, 4), (5, 6))
-        rng.Value[()] = test_data
-        result = rng.Value()
-        expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
-        self.assertEqual(result, expected)
-
-    def test_value_1d_array_empty_tuple(self):
-        # Test 1D array (flat tuple) assignment like Excel's A1:C1
-        rng = self.app.Range("A1:C1")
-        test_data = (10, "20", 31.4)
-        rng.Value[()] = test_data
-        result = rng.Value[()]
-        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
-        expected = ((10, "20", 31.4),)
-        self.assertEqual(result, expected)
-
-    def test_value_1d_array_empty_slice(self):
-        # Test 1D array with empty slice syntax
-        rng = self.app.Range("A1:C1")
-        test_data = ("3", "2", "1")
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = (("3", "2", "1"),)
-        self.assertEqual(result, expected)
+    def test_empty_slice_notation(self):
+        """Test with empty slice notation as well."""
+        test_data2 = ((10, 20), (30, 40), (50, 60))
+        self.app.Range("A14:B16").Value[:] = test_data2
+        result = self.app.Range("A14:B16").Value[:]
+        self.assertEqual(result, ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0)))
 
     # The following tests are expected to fail for the dual interface because
     # comtypes' ComPropertyGenerator does not correctly bind optional parameters
@@ -206,7 +205,11 @@ class TestDualRangeValue(unittest.TestCase):
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class TestDispRangeValue(unittest.TestCase):
-    """2D range value assignment reached through IDispatch::Invoke."""
+    """2D range value assignment reached through IDispatch::Invoke.
+
+    The dispinterface path now works correctly (like Excel), returning 2D arrays
+    without extra wrapping. These tests verify the correct behavior.
+    """
 
     def setUp(self):
         self.app = CreateObject(
@@ -220,74 +223,87 @@ class TestDispRangeValue(unittest.TestCase):
         self.assertIsNotNone(rng)
         self.assertTrue(hasattr(rng, "Value"))
 
-    def test_value_empty_tuple_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
+    def test_sequential_sets_and_combined_read(self):
+        """Test sequential sets to different ranges followed by combined read.
+
+        This mirrors the Excel test pattern: set A1:C1, A2:C2, A3:C3 separately,
+        then read A1:C3 as a combined 3x3 array.
+
+        Note: The test double stores VARIANTs as-is without Excel's type conversion
+        (numbers to floats). So 10 stays as int 10, "20" stays as string "20", etc.
+        """
+        # Test with empty-tuple argument
+        self.app.Range("A1:C1").Value[()] = (10, "20", 31.4)
+        self.app.Range("A2:C2").Value[()] = ("x", "y", "z")
+        # Test with empty slice argument
+        self.app.Range("A3:C3").Value[:] = ("3", "2", "1")
+
+        # call property to retrieve value
+        # Test double stores VARIANTs as-is (no Excel-like type conversion)
+        expected_values = ((10, "20", 31.4), ("x", "y", "z"), ("3", "2", "1"))
+
+        # index with empty tuple
+        result = self.app.Range("A1:C3").Value[()]
+        self.assertEqual(result, expected_values)
+
+        # index with empty slice
+        result = self.app.Range("A1:C3").Value[:]
+        self.assertEqual(result, expected_values)
+
+        # call syntax
+        result = self.app.Range("A1:C3").Value()
+        self.assertEqual(result, expected_values)
+
+    def test_2d_array_assignment(self):
+        """Test 2D array assignment to Range.Value using index notation."""
         test_data = ((1, 2, 3), (4, 5, 6), (7, 8, 9))
-        rng.Value[()] = test_data
-        result = rng.Value[()]
+        self.app.Range("A1:C3").Value[()] = test_data
+
+        # Verify the values were set correctly
+        result = self.app.Range("A1:C3").Value[()]
         expected = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         self.assertEqual(result, expected)
 
-    def test_value_empty_slice_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((10, 20), (30, 40), (50, 60))
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
-        self.assertEqual(result, expected)
-
-    def test_value_mixed_types(self):
-        rng = self.app.Range("A1:B2")
+    def test_mixed_types(self):
+        """Test with mixed types."""
         mixed_data = ((1, "two", 3.0), (4, "five", 6.0))
-        rng.Value[()] = mixed_data
-        result = rng.Value[()]
-        self.assertEqual(result, ((1.0, "two", 3.0), (4.0, "five", 6.0)))
+        self.app.Range("A5:C6").Value[()] = mixed_data
+        result = self.app.Range("A5:C6").Value[()]
+        expected = ((1.0, "two", 3.0), (4.0, "five", 6.0))
+        self.assertEqual(result, expected)
 
-    def test_value_single_row(self):
-        rng = self.app.Range("A1:C1")
+    def test_single_row(self):
+        """Test single row 2D array (1 x N)."""
         single_row = (("a", "b", "c"),)
-        rng.Value[()] = single_row
-        result = rng.Value[()]
-        self.assertEqual(result, (("a", "b", "c"),))
+        self.app.Range("A8:C8").Value[()] = single_row
+        result = self.app.Range("A8:C8").Value[()]
+        expected = (("a", "b", "c"),)
+        self.assertEqual(result, expected)
 
-    def test_value_single_column(self):
-        rng = self.app.Range("A1:A3")
+    def test_single_column(self):
+        """Test single column 2D array (N x 1)."""
         single_col = ((1,), (2,), (3,))
-        rng.Value[()] = single_col
-        result = rng.Value[()]
-        self.assertEqual(result, ((1.0,), (2.0,), (3.0,)))
-
-    def test_value_call_syntax(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((1, 2), (3, 4), (5, 6))
-        rng.Value[()] = test_data
-        result = rng.Value()
-        expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
+        self.app.Range("A10:A12").Value[()] = single_col
+        result = self.app.Range("A10:A12").Value[()]
+        expected = ((1.0,), (2.0,), (3.0,))
         self.assertEqual(result, expected)
 
-    def test_value_1d_array_empty_tuple(self):
-        # Test 1D array (flat tuple) assignment like Excel's A1:C1
-        rng = self.app.Range("A1:C1")
-        test_data = (10, "20", 31.4)
-        rng.Value[()] = test_data
-        result = rng.Value[()]
-        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
-        expected = ((10, "20", 31.4),)
-        self.assertEqual(result, expected)
-
-    def test_value_1d_array_empty_slice(self):
-        # Test 1D array with empty slice syntax
-        rng = self.app.Range("A1:C1")
-        test_data = ("3", "2", "1")
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = (("3", "2", "1"),)
+    def test_empty_slice_notation(self):
+        """Test with empty slice notation as well."""
+        test_data2 = ((10, 20), (30, 40), (50, 60))
+        self.app.Range("A14:B16").Value[:] = test_data2
+        result = self.app.Range("A14:B16").Value[:]
+        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         self.assertEqual(result, expected)
 
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class TestDynamicRangeValue(unittest.TestCase):
-    """2D range value assignment reached through dynamic dispatch (lazybind)."""
+    """2D range value assignment reached through dynamic dispatch (lazybind).
+
+    The dynamic dispatch path now works correctly (like Excel), returning 2D arrays
+    without extra wrapping. These tests verify the correct behavior.
+    """
 
     def setUp(self):
         self.app = CreateObject(
@@ -301,68 +317,77 @@ class TestDynamicRangeValue(unittest.TestCase):
         self.assertIsNotNone(rng)
         self.assertTrue(hasattr(rng, "Value"))
 
-    def test_value_empty_tuple_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
+    def test_sequential_sets_and_combined_read(self):
+        """Test sequential sets to different ranges followed by combined read.
+
+        This mirrors the Excel test pattern: set A1:C1, A2:C2, A3:C3 separately,
+        then read A1:C3 as a combined 3x3 array.
+
+        Note: The test double stores VARIANTs as-is without Excel's type conversion
+        (numbers to floats). So 10 stays as int 10, "20" stays as string "20", etc.
+        """
+        # Test with empty-tuple argument
+        self.app.Range("A1:C1").Value[()] = (10, "20", 31.4)
+        self.app.Range("A2:C2").Value[()] = ("x", "y", "z")
+        # Test with empty slice argument
+        self.app.Range("A3:C3").Value[:] = ("3", "2", "1")
+
+        # call property to retrieve value
+        # Test double stores VARIANTs as-is (no Excel-like type conversion)
+        expected_values = ((10, "20", 31.4), ("x", "y", "z"), ("3", "2", "1"))
+
+        # index with empty tuple
+        result = self.app.Range("A1:C3").Value[()]
+        self.assertEqual(result, expected_values)
+
+        # index with empty slice
+        result = self.app.Range("A1:C3").Value[:]
+        self.assertEqual(result, expected_values)
+
+        # call syntax
+        result = self.app.Range("A1:C3").Value()
+        self.assertEqual(result, expected_values)
+
+    def test_2d_array_assignment(self):
+        """Test 2D array assignment to Range.Value using index notation."""
         test_data = ((1, 2, 3), (4, 5, 6), (7, 8, 9))
-        rng.Value[()] = test_data
-        result = rng.Value[()]
+        self.app.Range("A1:C3").Value[()] = test_data
+
+        # Verify the values were set correctly
+        result = self.app.Range("A1:C3").Value[()]
         expected = ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         self.assertEqual(result, expected)
 
-    def test_value_empty_slice_round_trips_2d_array(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((10, 20), (30, 40), (50, 60))
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
-        self.assertEqual(result, expected)
-
-    def test_value_mixed_types(self):
-        rng = self.app.Range("A1:B2")
+    def test_mixed_types(self):
+        """Test with mixed types."""
         mixed_data = ((1, "two", 3.0), (4, "five", 6.0))
-        rng.Value[()] = mixed_data
-        result = rng.Value[()]
-        self.assertEqual(result, ((1.0, "two", 3.0), (4.0, "five", 6.0)))
+        self.app.Range("A5:C6").Value[()] = mixed_data
+        result = self.app.Range("A5:C6").Value[()]
+        expected = ((1.0, "two", 3.0), (4.0, "five", 6.0))
+        self.assertEqual(result, expected)
 
-    def test_value_single_row(self):
-        rng = self.app.Range("A1:C1")
+    def test_single_row(self):
+        """Test single row 2D array (1 x N)."""
         single_row = (("a", "b", "c"),)
-        rng.Value[()] = single_row
-        result = rng.Value[()]
-        self.assertEqual(result, (("a", "b", "c"),))
+        self.app.Range("A8:C8").Value[()] = single_row
+        result = self.app.Range("A8:C8").Value[()]
+        expected = (("a", "b", "c"),)
+        self.assertEqual(result, expected)
 
-    def test_value_single_column(self):
-        rng = self.app.Range("A1:A3")
+    def test_single_column(self):
+        """Test single column 2D array (N x 1)."""
         single_col = ((1,), (2,), (3,))
-        rng.Value[()] = single_col
-        result = rng.Value[()]
-        self.assertEqual(result, ((1.0,), (2.0,), (3.0,)))
-
-    def test_value_call_syntax(self):
-        rng = self.app.Range("A1:C3")
-        test_data = ((1, 2), (3, 4), (5, 6))
-        rng.Value[()] = test_data
-        result = rng.Value()
-        expected = ((1.0, 2.0), (3.0, 4.0), (5.0, 6.0))
+        self.app.Range("A10:A12").Value[()] = single_col
+        result = self.app.Range("A10:A12").Value[()]
+        expected = ((1.0,), (2.0,), (3.0,))
         self.assertEqual(result, expected)
 
-    def test_value_1d_array_empty_tuple(self):
-        # Test 1D array (flat tuple) assignment like Excel's A1:C1
-        rng = self.app.Range("A1:C1")
-        test_data = (10, "20", 31.4)
-        rng.Value[()] = test_data
-        result = rng.Value[()]
-        # Test double stores/returns VARIANT as-is (no Excel-like type conversion)
-        expected = ((10, "20", 31.4),)
-        self.assertEqual(result, expected)
-
-    def test_value_1d_array_empty_slice(self):
-        # Test 1D array with empty slice syntax
-        rng = self.app.Range("A1:C1")
-        test_data = ("3", "2", "1")
-        rng.Value[:] = test_data
-        result = rng.Value[:]
-        expected = (("3", "2", "1"),)
+    def test_empty_slice_notation(self):
+        """Test with empty slice notation as well."""
+        test_data2 = ((10, 20), (30, 40), (50, 60))
+        self.app.Range("A14:B16").Value[:] = test_data2
+        result = self.app.Range("A14:B16").Value[:]
+        expected = ((10.0, 20.0), (30.0, 40.0), (50.0, 60.0))
         self.assertEqual(result, expected)
 
 
