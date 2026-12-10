@@ -102,8 +102,13 @@ class _tagSAFEARRAYMeta(type(Structure)):
     MRO and layout; only its metaclass changes.
     """
 
-    def __new__(cls, name, bases, namespace):
-        self = super().__new__(cls, name, bases, namespace)
+    def __init__(self, name, bases, namespace):
+        super().__init__(name, bases, namespace)
+        # The pointer type is created here rather than in `__new__`:
+        # since CPython 3.13, ctypes initializes a `Structure`
+        # subclass in `tp_init`, so during `__new__` the class has no
+        # storage info yet and cannot be a pointer's `_type_`
+        # (gh-114314).
         # The pointer type derives from the base structure's pointer
         # type, if any, so that typed arrays are instances of the
         # untyped `LP_SAFEARRAY`.
@@ -123,7 +128,6 @@ class _tagSAFEARRAYMeta(type(Structure)):
             },
         )
         _register_pointer_type(self, ptr_type)
-        return self
 
 
 def _registered_pointer_type(struct_type):
