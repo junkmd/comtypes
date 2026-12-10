@@ -1,9 +1,20 @@
 """SAFEARRAY api functions, data types, and constants."""
 
-from ctypes import POINTER, Structure, WinDLL, byref, c_uint, c_ushort, c_void_p
+import sys
+from ctypes import (
+    POINTER,
+    Structure,
+    WinDLL,
+    _Pointer,
+    byref,
+    c_uint,
+    c_ushort,
+    c_void_p,
+)
 from ctypes.wintypes import DWORD, LONG, UINT, USHORT
 from typing import TYPE_CHECKING
 
+import comtypes
 from comtypes import GUID, HRESULT
 
 if TYPE_CHECKING:
@@ -46,7 +57,96 @@ class tagSAFEARRAYBOUND(Structure):
 SAFEARRAYBOUND = tagSAFEARRAYBOUND
 
 
-class tagSAFEARRAY(Structure):
+def _lp_safearray_class_getitem(cls, itemtype):
+    """`LP_SAFEARRAY[T]`: the typed `SAFEARRAY` pointer type.
+
+    This is the same type object that `_midlSAFEARRAY(T)` returns:
+    a pointer to a `tagSAFEARRAY` subclass, patched with `create`,
+    `create_rectangular`, `unpack`, and the
+    `_itemtype_`/`_vartype_` attributes. The subscript must be a
+    ctypes type (a `_CData` subclass) that `_midlSAFEARRAY`
+    supports. Type variables and string forward references are not
+    accepted at runtime; write the whole annotation as a string
+    instead, as in `def foo(a: "LP_SAFEARRAY[VARIANT]")`, so the
+    subscript is never evaluated.
+    """
+    if cls._type_ is not tagSAFEARRAY:
+        raise TypeError(
+            "only the untyped LP_SAFEARRAY can be subscripted by an "
+            f"item type, not {cls.__name__}"
+        )
+    if not (isinstance(itemtype, type) and issubclass(itemtype, comtypes._CData)):
+        raise TypeError(f"LP_SAFEARRAY[...] requires a ctypes type, got {itemtype!r}")
+    # Imported lazily: `comtypes.safearray` imports this module, and
+    # `_midlSAFEARRAY` is defined there.
+    from comtypes.safearray import _midlSAFEARRAY
+
+    return _midlSAFEARRAY(itemtype)
+
+
+class _tagSAFEARRAYMeta(type(Structure)):
+    """Metaclass for `tagSAFEARRAY` and its element-typed subclasses.
+
+    Like `_cominterface_meta` does for COM interfaces, this creates
+    a dedicated pointer type for each structure type and registers
+    it with ctypes, so `POINTER(...)` returns it instead of a plain
+    ctypes pointer type. The pointer type for an element-typed
+    subclass (`SAFEARRAY_T`, created by `_make_safearray_type`)
+    derives from the pointer type for `tagSAFEARRAY` itself, so
+    `issubclass(LP_SAFEARRAY[T], LP_SAFEARRAY)` and
+    `isinstance(sa, LP_SAFEARRAY)` hold. The untyped pointer type
+    carries `__class_getitem__`, which makes `LP_SAFEARRAY[T]` a
+    spelling of `_midlSAFEARRAY(T)`.
+
+    `tagSAFEARRAY` remains a `Structure` subclass with the same
+    MRO and layout; only its metaclass changes.
+    """
+
+    def __new__(cls, name, bases, namespace):
+        self = super().__new__(cls, name, bases, namespace)
+        # The pointer type derives from the base structure's pointer
+        # type, if any, so that typed arrays are instances of the
+        # untyped `LP_SAFEARRAY`.
+        ptr_bases = (_Pointer,)
+        for base in bases:
+            parent_ptr = _registered_pointer_type(base)
+            if parent_ptr is not None:
+                ptr_bases = (parent_ptr,)
+                break
+        ptr_name = "LP_SAFEARRAY" if name == "tagSAFEARRAY" else f"LP_{name}"
+        ptr_type = type(_Pointer)(
+            ptr_name,
+            ptr_bases,
+            {
+                "_type_": self,
+                "__class_getitem__": classmethod(_lp_safearray_class_getitem),
+            },
+        )
+        _register_pointer_type(self, ptr_type)
+        return self
+
+
+def _registered_pointer_type(struct_type):
+    if sys.version_info >= (3, 14):
+        return getattr(struct_type, "__pointer_type__", None)
+    from ctypes import _pointer_type_cache  # type: ignore
+
+    return _pointer_type_cache.get(struct_type)
+
+
+def _register_pointer_type(struct_type, ptr_type):
+    # Same registration `_cominterface_meta` performs for interface
+    # pointer types, so that `POINTER(struct_type)` returns
+    # `ptr_type` instead of creating a plain ctypes pointer type.
+    if sys.version_info >= (3, 14):
+        struct_type.__pointer_type__ = ptr_type
+    else:
+        from ctypes import _pointer_type_cache  # type: ignore
+
+        _pointer_type_cache[struct_type] = ptr_type
+
+
+class tagSAFEARRAY(Structure, metaclass=_tagSAFEARRAYMeta):
     _fields_ = [
         ("cDims", USHORT),
         ("fFeatures", USHORT),
@@ -58,6 +158,11 @@ class tagSAFEARRAY(Structure):
 
 
 SAFEARRAY = tagSAFEARRAY
+
+# The untyped `SAFEARRAY*` type, as registered by
+# `_tagSAFEARRAYMeta`. Subscripting it by an item type,
+# `LP_SAFEARRAY[T]`, gives the element-typed pointer type.
+LP_SAFEARRAY = POINTER(SAFEARRAY)
 
 SafeArrayAccessData = _oleaut32.SafeArrayAccessData
 SafeArrayAccessData.restype = HRESULT

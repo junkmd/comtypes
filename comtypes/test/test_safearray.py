@@ -1,7 +1,7 @@
 import array
 import datetime
 import unittest
-from ctypes import POINTER, c_long
+from ctypes import POINTER, _Pointer, c_long
 from decimal import Decimal
 
 from comtypes import BSTR, IUnknown
@@ -12,6 +12,7 @@ from comtypes._safearray import (
     SafeArrayGetVartype,
 )
 from comtypes.automation import (
+    LP_SAFEARRAY,
     VARIANT,
     VARIANT_BOOL,
     VT_ARRAY,
@@ -316,6 +317,54 @@ class SafeArrayCopyTestCase(unittest.TestCase):
             # But the plain pointer does not have this, so we must call
             # `SafeArrayDestroy` ourselves to free the memory.
             SafeArrayDestroy(copied)
+
+
+class LP_SAFEARRAYTestCase(unittest.TestCase):
+    def test_identity_with_midlSAFEARRAY(self):
+        # The subscript spelling must not create a second type: it is
+        # the very type object `_midlSAFEARRAY` returns, with the
+        # attributes `patcher.Patch` put on it.
+        self.assertIs(LP_SAFEARRAY[c_long], _midlSAFEARRAY(c_long))
+        self.assertIs(LP_SAFEARRAY[c_long]._itemtype_, c_long)
+        self.assertEqual(LP_SAFEARRAY[c_long]._vartype_, VT_I4)
+
+    def test_create_and_unpack(self):
+        sa = LP_SAFEARRAY[c_long].create([c_long(1), c_long(2)])
+        self.assertEqual(sa.unpack(), (1, 2))
+        sa = LP_SAFEARRAY[VARIANT].create([1, "two"])
+        self.assertEqual(sa.unpack(), (1, "two"))
+
+    def test_bare_is_the_untyped_pointer_type(self):
+        # Without an item type, `LP_SAFEARRAY` is the plain
+        # `SAFEARRAY*` type: it has no patched classmethods, but it
+        # is the base class of every element-typed pointer type.
+        self.assertIs(LP_SAFEARRAY, POINTER(SAFEARRAY))
+        # Unlike `POINTER(IUnknown)`, this is a genuine ctypes
+        # pointer type: a `_Pointer` subclass whose instances are
+        # `_Pointer` instances.
+        self.assertTrue(issubclass(LP_SAFEARRAY, _Pointer))
+        self.assertIsInstance(LP_SAFEARRAY(), _Pointer)
+        self.assertFalse(LP_SAFEARRAY())
+        with self.assertRaises(AttributeError):
+            LP_SAFEARRAY.create([c_long(1)])  # type: ignore
+        self.assertTrue(issubclass(LP_SAFEARRAY[c_long], LP_SAFEARRAY))
+        sa = LP_SAFEARRAY[c_long].create([c_long(1)])
+        self.assertIsInstance(sa, LP_SAFEARRAY)
+        # An already-typed pointer type cannot be subscripted again.
+        with self.assertRaises(TypeError):
+            LP_SAFEARRAY[c_long][c_long]  # type: ignore
+
+    def test_subscript_requires_a_ctypes_type(self):
+        # Type variables and string forward references are rejected
+        # at runtime; a forward reference must quote the whole
+        # annotation, as in `a: "LP_SAFEARRAY[VARIANT]"`.
+        from typing import TypeVar
+
+        _T = TypeVar("_T")
+        for bad in (int, "c_long", c_long(1), (c_long,), None, _T):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    LP_SAFEARRAY[bad]  # type: ignore
 
 
 if __name__ == "__main__":
