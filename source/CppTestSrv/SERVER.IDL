@@ -214,6 +214,55 @@ interface ICArrayStructFieldTest : IUnknown
 } ;
 
 
+// Interface IGenericSafearrayTest
+// A vtable-only (non-dual) interface for generic SAFEARRAY round-trip tests.
+// Provides two test pathways for each element type:
+// 1. Vector creation: SafeArrayCreateVectorEx with lbound=0, returns zero-initialized array.
+// 2. Copy: SafeArrayCopy to return an independent copy of the input SAFEARRAY.
+// The caller owns the input and is responsible for releasing it.
+// The returned copy is a new SAFEARRAY with its own data; the caller owns it.
+[
+	object,
+	uuid(8E4F2D1A-7C3B-4A9E-8F1D-2B5C6D7E8F9B),
+	oleautomation
+]
+interface IGenericSafearrayTest : IUnknown
+{
+	// Vector creation methods (SafeArrayCreateVectorEx, lbound=0)
+	// Returns a new 1D SAFEARRAY of the specified length, zero-initialized.
+	// Note: HRESULT is represented as long in IDL since MIDL doesn't support SAFEARRAY(HRESULT) directly.
+	// The implementation uses VT_HRESULT for the actual SAFEARRAY type.
+	HRESULT CreateHResultArray([in] long count, [out, retval] SAFEARRAY(long)* result);
+	HRESULT CreateInt32Array([in] long count, [out, retval] SAFEARRAY(long)* result);
+	HRESULT CreateDoubleArray([in] long count, [out, retval] SAFEARRAY(double)* result);
+	HRESULT CreateBstrArray([in] long count, [out, retval] SAFEARRAY(BSTR)* result);
+	HRESULT CreateVariantArray([in] long count, [out, retval] SAFEARRAY(VARIANT)* result);
+	HRESULT CreateUnknownArray([in] long count, [out, retval] SAFEARRAY(IUnknown*)* result);
+	HRESULT CreateDispatchArray([in] long count, [out, retval] SAFEARRAY(IDispatch*)* result);
+	HRESULT CreateUint8Array([in] long count, [out, retval] SAFEARRAY(unsigned char)* result);
+	HRESULT CreateVariantBoolArray([in] long count, [out, retval] SAFEARRAY(VARIANT_BOOL)* result);
+	HRESULT CreateDateArray([in] long count, [out, retval] SAFEARRAY(DATE)* result);
+	HRESULT CreateCurrencyArray([in] long count, [out, retval] SAFEARRAY(CURRENCY)* result);
+
+	// Copy methods (SafeArrayCopy)
+	// Returns an independent copy of the input SAFEARRAY.
+	// The caller owns the input and is responsible for releasing it.
+	// The returned copy is a new SAFEARRAY with its own data; the caller owns it.
+	// Note: HRESULT is represented as long in IDL.
+	HRESULT CopyHResultArray([in] SAFEARRAY(long) input, [out, retval] SAFEARRAY(long)* result);
+	HRESULT CopyInt32Array([in] SAFEARRAY(long) input, [out, retval] SAFEARRAY(long)* result);
+	HRESULT CopyDoubleArray([in] SAFEARRAY(double) input, [out, retval] SAFEARRAY(double)* result);
+	HRESULT CopyBstrArray([in] SAFEARRAY(BSTR) input, [out, retval] SAFEARRAY(BSTR)* result);
+	HRESULT CopyVariantArray([in] SAFEARRAY(VARIANT) input, [out, retval] SAFEARRAY(VARIANT)* result);
+	HRESULT CopyUnknownArray([in] SAFEARRAY(IUnknown*) input, [out, retval] SAFEARRAY(IUnknown*)* result);
+	HRESULT CopyDispatchArray([in] SAFEARRAY(IDispatch*) input, [out, retval] SAFEARRAY(IDispatch*)* result);
+	HRESULT CopyUint8Array([in] SAFEARRAY(unsigned char) input, [out, retval] SAFEARRAY(unsigned char)* result);
+	HRESULT CopyVariantBoolArray([in] SAFEARRAY(VARIANT_BOOL) input, [out, retval] SAFEARRAY(VARIANT_BOOL)* result);
+	HRESULT CopyDateArray([in] SAFEARRAY(DATE) input, [out, retval] SAFEARRAY(DATE)* result);
+	HRESULT CopyCurrencyArray([in] SAFEARRAY(CURRENCY) input, [out, retval] SAFEARRAY(CURRENCY)* result);
+} ;
+
+
 // Value-only record for basic SAFEARRAY round-trip tests
 typedef [uuid(6B298B7B-CA0E-431D-988C-FED3CEB59729)]
 struct StructValueRecordSafearrayTest {
@@ -676,5 +725,16 @@ library ComtypesCppTestSrvLib
 	coclass CoCArrayStructFieldTest
 	{
 		[default] interface ICArrayStructFieldTest ;
+	} ;
+
+	// CoGenericSafearrayTest
+	// Component that implements generic SAFEARRAY round-trip tests.
+	[
+		uuid(9F3E2D1A-7C3B-4A9E-8F1D-2B5C6D7E8F9C),
+		helpstring("Generic SAFEARRAY round-trip test component.")
+	]
+	coclass CoGenericSafearrayTest
+	{
+		[default] interface IGenericSafearrayTest ;
 	} ;
 } ;

@@ -21,6 +21,7 @@
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
 #include "CoCArrayStructFieldTest.h"
+#include "CoGenericSafearrayTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -123,6 +124,12 @@ CFactoryData g_FactoryDataArray[] =
 		L"Fixed-size array record test component",
 		L"Comtypes.CArrayStructFieldTest.1",
 		L"Comtypes.CArrayStructFieldTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoGenericSafearrayTest, CGenericSafearrayTest::CreateInstance,
+		L"Generic SAFEARRAY round-trip test component",
+		L"Comtypes.GenericSafearrayTest.1",
+		L"Comtypes.GenericSafearrayTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;
