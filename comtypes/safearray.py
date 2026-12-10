@@ -79,6 +79,23 @@ def _midlSAFEARRAY(itemtype: "type[_CT]") -> "type[hints.LP_SAFEARRAY[_CT]]":
         return POINTER(sa_type)  # type: ignore
 
 
+if TYPE_CHECKING:
+    # Statically, `LP_SAFEARRAY` is the generic class declared in
+    # `hints.pyi`, so `LP_SAFEARRAY[T]` works both as an annotation
+    # and as the type whose `create`/`create_rectangular`/`from_param`
+    # classmethods (patched onto the generated pointer type at
+    # runtime) are called. `_midlSAFEARRAY(T)` returns exactly
+    # `type[LP_SAFEARRAY[T]]`, so values from either spelling are
+    # interchangeable.
+    LP_SAFEARRAY = hints.LP_SAFEARRAY
+else:
+    # At runtime, `LP_SAFEARRAY` is the untyped `SAFEARRAY*` pointer
+    # type registered by `_tagSAFEARRAYMeta`; subscripting it by an
+    # item type gives the element-typed pointer type, and the
+    # element-typed pointer types derive from it.
+    LP_SAFEARRAY = _safearray.LP_SAFEARRAY
+
+
 def _make_safearray_type(itemtype):
     # Create and return a subclass of tagSAFEARRAY
     meta = type(_safearray.tagSAFEARRAY)

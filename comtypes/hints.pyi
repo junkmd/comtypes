@@ -14,14 +14,18 @@ if sys.version_info >= (3, 10):
 else:
     from typing_extensions import Concatenate, ParamSpec, TypeAlias
 if sys.version_info >= (3, 11):
+    from typing import Never as Never
     from typing import Self as Self
     from typing import Unpack as Unpack
 else:
+    from typing_extensions import Never as Never
     from typing_extensions import Self as Self
     from typing_extensions import Unpack as Unpack
 # Using a `TypeVar` with infer_variance that is compatible with PEP 695
 # style annotations helps to reduce differences between type checkers.
-if sys.version_info >= (3, 12):
+# `default=` (PEP 696) needs `typing` from 3.13, so older targets go
+# through `typing_extensions`.
+if sys.version_info >= (3, 13):
     from typing import TypeVar
 else:
     from typing_extensions import TypeVar
@@ -53,13 +57,25 @@ arguments and with `HRESULT` as its return type in its COM method definition.
 LP_LP_Vtbl: TypeAlias = ctypes._Pointer[ctypes._Pointer[ctypes.Structure]]
 """A pointer to a pointer to a virtual function table."""
 
-_CT = TypeVar("_CT", bound=_CData, infer_variance=True)
-_T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown, infer_variance=True)
-_T_Struct = TypeVar("_T_Struct", bound=ctypes.Structure, infer_variance=True)
+# `default=Never` makes a bare `LP_SAFEARRAY` mean `LP_SAFEARRAY[Never]`,
+# so `LP_SAFEARRAY.create(...)` without an item type is a type error
+# (its `value` would have to be a sequence of `Never`) and the result
+# cannot be used where a concrete `LP_SAFEARRAY[T]` is expected.
+# `infer_variance` is deliberately not used for these three: mypy does
+# not accept it in a `TypeVar(...)` call and then treats `_CT` as
+# invalid, which breaks `LP_SAFEARRAY[T]` annotations under mypy.
+# The resulting invariance is also the correct variance for a mutable
+# array that is both created from and unpacked to element values.
+_CT = TypeVar("_CT", bound=_CData, default=Never)
+_T_IUnknown = TypeVar("_T_IUnknown", bound=IUnknown)
+_T_Struct = TypeVar("_T_Struct", bound=ctypes.Structure)
 
 class LP_SAFEARRAY(ctypes._Pointer[tagSAFEARRAY], Generic[_CT]):
     contents: tagSAFEARRAY
-    _itemtype_: ClassVar[_CT]  # type: ignore
+    # Set by `patcher.Patch` on each generated pointer type; it holds
+    # the item type itself. `ClassVar` cannot mention `_CT`, so the
+    # precise `type[_CT]` cannot be expressed here.
+    _itemtype_: ClassVar[type[Any]]
     _vartype_: ClassVar[int]
     _needsfree: bool
 
@@ -72,15 +88,24 @@ class LP_SAFEARRAY(ctypes._Pointer[tagSAFEARRAY], Generic[_CT]):
     ) -> LP_SAFEARRAY[ctypes._Pointer[_T_IUnknown]]: ...
     @overload
     @classmethod
-    def create(cls, value: Sequence[_CT], extra: Any = ...) -> LP_SAFEARRAY[_CT]: ...
+    def create(
+        cls: type[LP_SAFEARRAY[VARIANT]],
+        value: Sequence[Any],
+        extra: Any = ...,
+    ) -> LP_SAFEARRAY[VARIANT]: ...
+    @overload
+    @classmethod
+    def create(
+        cls: type[LP_SAFEARRAY[_CT]], value: Sequence[_CT], extra: Any = ...
+    ) -> LP_SAFEARRAY[_CT]: ...
     @classmethod
     def create_rectangular(
-        cls,
+        cls: type[LP_SAFEARRAY[_CT]],
         value: Sequence[Any]
         | Sequence[Sequence[Any]]
         | Sequence[Sequence[Sequence[Any]]],
         extra: Any = ...,
-    ) -> LP_SAFEARRAY[Any]: ...
+    ) -> LP_SAFEARRAY[_CT]: ...
     @classmethod
     def create_from_ndarray(
         cls, value: Any, extra: Any, lBound: int = ...

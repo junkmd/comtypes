@@ -16,6 +16,7 @@ from comtypes._memberspec import DISPATCH_METHOD as DISPATCH_METHOD
 from comtypes._memberspec import DISPATCH_PROPERTYGET as DISPATCH_PROPERTYGET
 from comtypes._memberspec import DISPATCH_PROPERTYPUT as DISPATCH_PROPERTYPUT
 from comtypes._memberspec import DISPATCH_PROPERTYPUTREF as DISPATCH_PROPERTYPUTREF
+from comtypes.safearray import LP_SAFEARRAY as LP_SAFEARRAY
 from comtypes.safearray import _midlSAFEARRAY as _midlSAFEARRAY
 
 if TYPE_CHECKING:
@@ -434,8 +435,8 @@ __known_symbols__ = [
     "DISPID_UNKNOWN", "DISPID_VALUE", "DISPPARAMS", "tagDISPPARAMS",
     "EXCEPINFO", "tagEXCEPINFO", "IDispatch", "IEnumVARIANT", "IID_NULL",
     "INVOKE_FUNC", "INVOKE_PROPERTYGET", "INVOKE_PROPERTYPUT",
-    "INVOKE_PROPERTYPUTREF", "INVOKEKIND", "tagINVOKEKIND", "_midlSAFEARRAY",
-    "SCODE", "_SysAllocStringLen", "VARENUM", "VARIANT", "tagVARIANT",
+    "INVOKE_PROPERTYPUTREF", "INVOKEKIND", "tagINVOKEKIND", "LP_SAFEARRAY",
+    "_midlSAFEARRAY", "SCODE", "_SysAllocStringLen", "VARENUM", "VARIANT", "tagVARIANT",
     "VARIANTARG", "_VariantChangeType", "_VariantClear", "_VariantCopy",
     "_VariantCopyInd", "VARTYPE", "VT_ARRAY", "VT_BLOB", "VT_BLOB_OBJECT",
     "VT_BOOL", "VT_BSTR", "VT_BSTR_BLOB", "VT_BYREF", "VT_CARRAY", "VT_CF",
