@@ -14,10 +14,15 @@ Two angles measure the same client-side ownership obligation: the
 fake-counting unit tests below, and ComObjectIntegrationTestCase,
 which goes through a real COMObject and QueryInterface (part A of
 the test architecture; part B is the out-of-process C++ sentinel).
+
+No gc.collect() anywhere: the wrappers under test form no reference
+cycles, so CPython refcounting destroys them deterministically at
+del / end of statement.  A full gc.collect() in this suite's process
+costs ~0.1s, and three per test made this file ~5s per CI job,
+multiplied by every unit-tests matrix variant.
 """
 
 import array
-import gc
 import unittest
 from ctypes import (
     POINTER,
@@ -81,12 +86,8 @@ def _fill_slot(slot_address, value=_FAKE_ADDR):
 
 class _CountingTestCase(unittest.TestCase):
     def setUp(self):
-        gc.collect()
         _CountingUnknown.addrefs = 0
         _CountingUnknown.releases = 0
-
-    def tearDown(self):
-        gc.collect()
 
 
 class BorrowedViewTestCase(_CountingTestCase):
@@ -99,7 +100,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(items))
         items[0]
         items[0]
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 2)
 
     @unittest.expectedFailure
@@ -109,7 +109,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(items))
         items[0]
         items[0]
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 0)
 
     def test_struct_field_view_characterization(self):
@@ -121,7 +120,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(holder))
         holder.p
         holder.p
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 2)
 
     @unittest.expectedFailure
@@ -133,7 +131,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(holder))
         holder.p
         holder.p
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 0)
 
     def test_contents_view_characterization(self):
@@ -142,7 +139,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         pp = cast(addressof(slot), POINTER(POINTER(_CountingUnknown)))
         pp.contents
         pp.contents
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 2)
 
     @unittest.expectedFailure
@@ -151,7 +147,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         pp = cast(addressof(slot), POINTER(POINTER(_CountingUnknown)))
         pp.contents
         pp.contents
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 0)
 
     def test_slice_view_characterization(self):
@@ -165,7 +160,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         ptr = cast(addressof(items), POINTER(POINTER(_CountingUnknown)))
         elems = ptr[:2]
         del elems
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 2)
 
     def test_retained_view_aliases_slot(self):
@@ -180,13 +174,11 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(items), _FAKE_ADDR2)
         self.assertEqual(cast(view, c_void_p).value, _FAKE_ADDR2)
         del view
-        gc.collect()
 
     def test_null_view_no_release(self):
         # Regression: NULL views never Release, before or after fix.
         items = (POINTER(_CountingUnknown) * 1)()
         items[0]
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 0)
 
     @unittest.skip("design decision pending: container cleanup ownership")
@@ -199,7 +191,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         items = (POINTER(_CountingUnknown) * 1)()
         _fill_slot(addressof(items))
         del items
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 1)
 
 
@@ -218,7 +209,6 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         # Releasing, or Releasing on creation as well).
         p = self._owning_wrapper()
         del p
-        gc.collect()
         self.assertEqual(_CountingUnknown.addrefs, 0)
         self.assertEqual(_CountingUnknown.releases, 1)
 
@@ -227,7 +217,6 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         p = self._owning_wrapper()
         p.Release()
         del p
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 2)
 
     @unittest.expectedFailure
@@ -237,7 +226,6 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         p = self._owning_wrapper()
         p.Release()
         del p
-        gc.collect()
         self.assertEqual(_CountingUnknown.releases, 1)
 
     def test_addref_release_pair_then_del(self):
@@ -249,7 +237,6 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         p.AddRef()
         p.Release()
         del p
-        gc.collect()
         self.assertEqual(_CountingUnknown.addrefs, 1)
         self.assertEqual(_CountingUnknown.releases, 2)
 
@@ -305,7 +292,6 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         obj = _FinalReleaseCounter()
         p = obj.QueryInterface(IUnknown)
         del p
-        gc.collect()
         self.assertEqual(obj.final_releases, 1)
 
     def test_explicit_release_then_del_characterization(self):
@@ -316,11 +302,9 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         p = obj.QueryInterface(IUnknown)
         p.Release()
         del p
-        gc.collect()
         self.assertEqual(obj.final_releases, 0)
         self.assertEqual(self._probe_refcount(hold), 1)
         del hold
-        gc.collect()
         self.assertEqual(obj.final_releases, 1)
 
     @unittest.expectedFailure
@@ -331,14 +315,12 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         p = obj.QueryInterface(IUnknown)
         p.Release()
         del p
-        gc.collect()
         try:
             self.assertEqual(obj.final_releases, 0)
             self.assertEqual(self._probe_refcount(hold), 2)
         finally:
             self._drain(hold)
             del hold
-            gc.collect()
 
     def test_addref_release_pair_then_del(self):
         # Regression guard: a balanced AddRef/Release pair plus
@@ -349,21 +331,21 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         p.AddRef()
         p.Release()
         del p
-        gc.collect()
         self.assertEqual(obj.final_releases, 0)
         del hold
-        gc.collect()
         self.assertEqual(obj.final_releases, 1)
 
     def _array_with_slot_reference(self):
-        # Slot owns one reference: assignment AddRefs (reference_fix),
-        # dropping the source wrapper discharges its own reference.
+        # Slot owns one reference.  Array assignment does not AddRef
+        # (observed in CI: without the explicit AddRef, the views'
+        # Releases cross zero), so the slot's obligation is created
+        # explicitly and the source wrapper's own is discharged.
         obj, hold = self._make_held(extra_refs=1)
         items = (POINTER(IUnknown) * 1)()
         p = obj.QueryInterface(IUnknown)
         items[0] = p
+        p.AddRef()
         del p
-        gc.collect()
         self.assertEqual(obj.final_releases, 0)
         return obj, hold, items
 
@@ -374,11 +356,9 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         obj, hold, items = self._array_with_slot_reference()
         items[0]
         items[0]
-        gc.collect()
         self.assertEqual(obj.final_releases, 0)
         self.assertEqual(self._probe_refcount(hold), 1)
         del hold, items
-        gc.collect()
         self.assertEqual(obj.final_releases, 1)
 
     @unittest.expectedFailure
@@ -388,7 +368,6 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
         obj, hold, items = self._array_with_slot_reference()
         items[0]
         items[0]
-        gc.collect()
         try:
             self.assertEqual(obj.final_releases, 0)
             self.assertEqual(self._probe_refcount(hold), 3)
@@ -398,7 +377,6 @@ class ComObjectIntegrationTestCase(unittest.TestCase):
                 items[0].Release()
             self._drain(hold)
             del hold, items
-            gc.collect()
 
 
 class SafeArrayArrayArrayTestCase(unittest.TestCase):
