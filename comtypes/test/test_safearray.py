@@ -1,7 +1,7 @@
 import array
 import datetime
 import unittest
-from ctypes import POINTER, c_long
+from ctypes import POINTER, c_long, c_longlong, c_ulong, c_ulonglong, pointer
 from decimal import Decimal
 
 from comtypes import BSTR, IUnknown
@@ -23,6 +23,7 @@ from comtypes.automation import (
     VT_RECORD,
     VT_VARIANT,
     _midlSAFEARRAY,
+    tagCY,
 )
 from comtypes.safearray import (
     SafeArrayCreateEx,
@@ -316,6 +317,105 @@ class SafeArrayCopyTestCase(unittest.TestCase):
             # But the plain pointer does not have this, so we must call
             # `SafeArrayDestroy` ourselves to free the memory.
             SafeArrayDestroy(copied)
+
+
+class SafeArrayCreateFromArrayArrayTestCase(unittest.TestCase):
+    """`create()` must validate `array.array` typecodes (issue #18).
+
+    The copy is a bitwise `memmove`, so a mismatched typecode used to
+    over-read the input buffer, truncate elements, reinterpret bits,
+    or duplicate the ownership obligation of resource-owning elements.
+    """
+
+    def create_and_unpack(self, itemtype, value):
+        sa = _midlSAFEARRAY(itemtype).create(value)
+        try:
+            return sa[0]
+        finally:
+            # `create()` leaves `_needsfree` false; destroy explicitly.
+            SafeArrayDestroy(sa)
+
+    def test_matching_typecodes(self):
+        # The normal path, including the typecodes that reach the same
+        # element type through VT_INT/VT_UINT (`i`/`I`) and the 64-bit
+        # pair (`q`/`Q`).
+        cases = [
+            (c_long, "l", [11, 22, 33]),
+            (c_long, "i", [11, 22, 33]),
+            (c_ulong, "L", [11, 22, 33]),
+            (c_ulong, "I", [11, 22, 33]),
+            (c_longlong, "q", [11, -22, 33]),
+            (c_ulonglong, "Q", [11, 22, 33]),
+        ]
+        for itemtype, typecode, values in cases:
+            with self.subTest(itemtype=itemtype, typecode=typecode):
+                result = self.create_and_unpack(itemtype, array.array(typecode, values))
+                self.assertEqual(result, tuple(values))
+
+    def test_mismatched_typecodes_rejected(self):
+        cases = [
+            # Smaller elements: used to over-read the input buffer.
+            array.array("b", [1, 2, 3, 4]),
+            # Larger elements: used to truncate and misalign.
+            array.array("d", [1.0]),
+            # Same size, different meaning: float bits as long.
+            array.array("f", [1.0]),
+            # Same size, different sign.
+            array.array("L", [1]),
+            # Empty, but the type is still part of the value.
+            array.array("b", []),
+        ]
+        for value in cases:
+            with self.subTest(typecode=value.typecode, values=list(value)):
+                with self.assertRaises(TypeError):
+                    _midlSAFEARRAY(c_long).create(value)
+
+    def test_matching_empty_array(self):
+        self.assertEqual(self.create_and_unpack(c_long, array.array("l", [])), ())
+
+    def test_owning_element_types_rejected(self):
+        # Integers must not become BSTR/VARIANT/interface pointers:
+        # destroying the array would free addresses nobody allocated,
+        # or free the same obligation twice.
+        for itemtype in (BSTR, VARIANT, POINTER(IUnknown)):
+            with self.subTest(itemtype=itemtype):
+                with self.assertRaises(TypeError):
+                    _midlSAFEARRAY(itemtype).create(array.array("Q", [0, 0]))
+
+    def test_structured_scalar_element_types_rejected(self):
+        # VARIANT_BOOL and CY have list/tuple conversions; their raw
+        # underlying representations are not accepted via array.array.
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(VARIANT_BOOL).create(array.array("h", [-1, 0]))
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(tagCY).create(array.array("q", [1234500]))
+
+    def test_rejection_through_other_entrances(self):
+        sa_type = _midlSAFEARRAY(c_long)
+        with self.assertRaises(TypeError):
+            sa_type.from_param(array.array("f", [1.0]))
+
+        # A pointer to an (initially NULL) SAFEARRAY slot, as a COM
+        # server would receive for an [in, out] parameter.
+        slot = pointer(sa_type())
+        slot[0] = [11, 22]
+        try:
+            with self.assertRaises(TypeError):
+                slot[0] = array.array("f", [1.0])
+            # The rejected assignment leaves the slot untouched.
+            self.assertEqual(slot[0][0], (11, 22))
+        finally:
+            SafeArrayDestroy(slot[0])
+
+    def test_rejection_allocates_nothing(self):
+        sa_type = _midlSAFEARRAY(c_long)
+
+        def func():
+            with self.assertRaises(TypeError):
+                sa_type.create(array.array("f", [1.0]))
+
+        bytes = find_memleak(func, target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
 
 
 if __name__ == "__main__":

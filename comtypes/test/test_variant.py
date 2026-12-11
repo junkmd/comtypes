@@ -352,7 +352,7 @@ class ArrayTest(unittest.TestCase):
     def test_int(self):
         import array
 
-        for typecode in "bhiBHIlL":
+        for typecode in "bhiBHIlLqQ":
             a = array.array(typecode, (1, 1, 1, 1))
             v = VARIANT()
             v.value = a

@@ -944,7 +944,33 @@ _arraycode_to_vartype = {
     "L": VT_UI4,
     "H": VT_UI2,
     "B": VT_UI1,
+    "q": VT_I8,
+    "Q": VT_UI8,
 }
+
+# Reverse mapping used to validate `array.array` inputs to
+# `SAFEARRAY.create()`: the typecodes whose element representation is
+# identical to the SAFEARRAY element type.  VARTYPEs absent from this
+# mapping (BSTR, VARIANT, interface pointers, records, ...) do not
+# accept `array.array` at all, because copying their elements bitwise
+# would duplicate the ownership obligation each element carries.
+_vartype_to_arraycodes: dict[int, tuple[str, ...]] = {}
+for _arraycode, _vartype in _arraycode_to_vartype.items():
+    _vartype_to_arraycodes[_vartype] = (
+        *_vartype_to_arraycodes.get(_vartype, ()),
+        _arraycode,
+    )
+# VT_INT/VT_UINT collapse onto the VT_I4/VT_UI4 element types (see
+# `_vartype_to_ctype` below), so each pair accepts both typecodes.
+# Without this, `VARIANT(array.array("i", ...))` would be rejected by
+# the very `create()` call the VARIANT conversion makes.
+for _vartype, _alias in ((VT_I4, VT_INT), (VT_UI4, VT_UINT)):
+    _arraycodes = tuple(
+        dict.fromkeys(_vartype_to_arraycodes[_vartype] + _vartype_to_arraycodes[_alias])
+    )
+    _vartype_to_arraycodes[_vartype] = _arraycodes
+    _vartype_to_arraycodes[_alias] = _arraycodes
+del _arraycode, _vartype, _alias, _arraycodes
 
 _ctype_to_vartype: dict[type["_CDataType"], int] = {
     c_byte: VT_I1,

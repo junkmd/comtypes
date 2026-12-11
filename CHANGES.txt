@@ -3,6 +3,7 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
+* Reject ``array.array`` inputs whose typecode does not correspond to the ``SAFEARRAY`` element type in ``SAFEARRAY.create()``, instead of over-reading the input buffer, truncating elements, or reinterpreting bits. Element types that own resources (``BSTR``, ``VARIANT``, interface pointers, records) no longer accept ``array.array`` at all; pass a list or tuple for those. ``VARIANT`` conversion now also accepts ``array.array`` typecodes ``q`` and ``Q``.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.
