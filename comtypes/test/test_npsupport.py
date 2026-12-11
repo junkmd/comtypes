@@ -3,14 +3,31 @@ import datetime
 import functools
 import importlib
 import inspect
+import itertools
 import unittest
-from ctypes import POINTER, c_double, c_long, c_longlong, pointer
+from ctypes import (
+    POINTER,
+    byref,
+    c_byte,
+    c_double,
+    c_float,
+    c_long,
+    c_longlong,
+    c_short,
+    c_ubyte,
+    c_ulong,
+    c_ulonglong,
+    c_ushort,
+    pointer,
+)
+from ctypes.wintypes import LONG
 from decimal import Decimal
 
 import comtypes._npsupport
 from comtypes import IUnknown
 from comtypes._safearray import (
     SafeArrayGetDim,
+    SafeArrayGetElement,
     SafeArrayGetLBound,
     SafeArrayGetUBound,
     SafeArrayGetVartype,
@@ -19,10 +36,19 @@ from comtypes.automation import (
     BSTR,
     VARIANT,
     VARIANT_BOOL,
+    VT_BOOL,
     VT_BSTR,
     VT_DATE,
+    VT_I1,
+    VT_I2,
     VT_I4,
     VT_I8,
+    VT_R4,
+    VT_R8,
+    VT_UI1,
+    VT_UI2,
+    VT_UI4,
+    VT_UI8,
     VT_VARIANT,
     _midlSAFEARRAY,
 )
@@ -380,20 +406,35 @@ class NumpySupportTestCase(unittest.TestCase):
         # 2x3 rather than 2x2: with a square shape a transposition mistake in
         # the element order can go unnoticed, a non-square one makes it visible
         # in the round-tripped values.
-        for array in [
-            numpy.array([[False, True, True], [True, False, True]]),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int8),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int16),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int32),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int64),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint8),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint16),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint32),
-            numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint64),
-            numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float32),
-            numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float64),
-            numpy.array([["ab", "cd", "ef"], ["gh", "ij", "kl"]], dtype="U2"),
-            numpy.array([["a", "b", "c"], ["d", "e", "f"]], dtype=object),
+        # The expected element VARTYPE is specified separately from the array
+        # VARTYPE (always VT_VARIANT): the explicitly specified dtype must be
+        # preserved in each element, not promoted via the Python type.
+        for array, expected_element_vt in [
+            (numpy.array([[False, True, True], [True, False, True]]), VT_BOOL),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int8), VT_I1),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int16), VT_I2),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int32), VT_I4),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int64), VT_I8),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint8), VT_UI1),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint16), VT_UI2),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint32), VT_UI4),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint64), VT_UI8),
+            (
+                numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float32),
+                VT_R4,
+            ),
+            (
+                numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float64),
+                VT_R8,
+            ),
+            (
+                numpy.array([["ab", "cd", "ef"], ["gh", "ij", "kl"]], dtype="U2"),
+                VT_BSTR,
+            ),
+            (
+                numpy.array([["a", "b", "c"], ["d", "e", "f"]], dtype=object),
+                VT_BSTR,
+            ),
         ]:
             with self.subTest(dtype=array.dtype):
                 sa = sa_type.create(array)
@@ -401,12 +442,67 @@ class NumpySupportTestCase(unittest.TestCase):
                 self.assertEqual(
                     sa.unpack(), tuple(tuple(row) for row in array.tolist())
                 )
+                element_vts = []
+                for indices in itertools.product(
+                    *(range(size) for size in array.shape)
+                ):
+                    element = VARIANT()
+                    SafeArrayGetElement(
+                        sa, (LONG * len(indices))(*indices), byref(element)
+                    )
+                    element_vts.append(element.vt)
+                self.assertEqual(element_vts, [expected_element_vt] * array.size)
 
         # 1-D input takes the same element-by-element conversion path.
         array = numpy.array([1, 2, 3, 4], dtype=numpy.int32)
         sa = sa_type.create(array)
         self.assertEqual(SafeArrayGetVartype(sa), VT_VARIANT)
         self.assertEqual(sa.unpack(), tuple(array.tolist()))
+
+    def test_typed_ndarray_vartypes(self):
+        comtypes.npsupport.enable()
+        for array, itemtype, expected_vt in (
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int8), c_byte, VT_I1),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int16), c_short, VT_I2),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int32), c_long, VT_I4),
+            (
+                numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.int64),
+                c_longlong,
+                VT_I8,
+            ),
+            (numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint8), c_ubyte, VT_UI1),
+            (
+                numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint16),
+                c_ushort,
+                VT_UI2,
+            ),
+            (
+                numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint32),
+                c_ulong,
+                VT_UI4,
+            ),
+            (
+                numpy.array([[0, 1, 2], [3, 4, 5]], dtype=numpy.uint64),
+                c_ulonglong,
+                VT_UI8,
+            ),
+            (
+                numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float32),
+                c_float,
+                VT_R4,
+            ),
+            (
+                numpy.array([[0.0, 0.5, 1.0], [1.5, 2.0, 2.5]], dtype=numpy.float64),
+                c_double,
+                VT_R8,
+            ),
+        ):
+            with self.subTest(dtype=array.dtype):
+                sa = _midlSAFEARRAY(itemtype).create_from_ndarray(array, None)
+                self.assertEqual(SafeArrayGetVartype(sa), expected_vt)
+                self.assertEqual(
+                    sa.unpack(), tuple(tuple(row) for row in array.tolist())
+                )
 
     def test_VT_VARIANT_ndarray(self):
         comtypes.npsupport.enable()
