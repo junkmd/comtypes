@@ -429,6 +429,61 @@ dispinterface IDispPutRefTest
 };
 
 
+// Interfaces IDualBestInterfaceBase / IDualBestInterfaceDerived
+// Test double for GetBestInterface typekind handling.  Some servers return
+// the type info of the default interface from IProvideClassInfo::GetClassInfo
+// instead of the coclass type info (for example Wscript.Shell, whose
+// GetClassInfo returns IWshShell3).  Walking the implemented types of such
+// an interface selects its base interface, and members that only exist on
+// the derived interface silently disappear.  The coclasses below fix each
+// server variation in place: GetClassInfo returns the coclass, the derived
+// interface, the dispinterface, or an enum type info, respectively.
+[
+	odl,
+	uuid(48914936-8F94-49EB-9EF5-BB61A8810B12),
+	dual,
+	helpstring("Base dual interface for GetBestInterface typekind tests."),
+	nonextensible,
+	oleautomation
+]
+interface IDualBestInterfaceBase : IDispatch
+{
+	[propget, id(1)]
+	HRESULT BaseValue([out, retval] long* result);
+} ;
+
+[
+	odl,
+	uuid(F8240FB0-1067-4CC9-AD81-D897681DBAF1),
+	dual,
+	helpstring("Derived dual interface for GetBestInterface typekind tests."),
+	nonextensible,
+	oleautomation
+]
+interface IDualBestInterfaceDerived : IDualBestInterfaceBase
+{
+	[propget, id(2)]
+	HRESULT DerivedOnlyValue([out, retval] long* result);
+} ;
+
+// Dispinterface alias for the derived dual interface.
+[
+	uuid(7674987D-9FBD-4941-9D4E-B609DA556FD5),
+	helpstring("Dispinterface alias for GetBestInterface typekind tests.")
+]
+dispinterface IDispBestInterfaceDerived
+{
+	interface IDualBestInterfaceDerived;
+} ;
+
+// An enum whose type info one coclass returns from GetClassInfo, to fix the
+// behaviour for a typekind that is neither a coclass nor an interface.
+typedef [uuid(4E9812FD-4278-4F6F-9663-71FBFBA12337)]
+enum EnumBestInterfaceTest {
+	BestInterfaceEnumValue = 7
+} EnumBestInterfaceTest ;
+
+
 //
 // Component and type library descriptions
 //
@@ -676,5 +731,47 @@ library ComtypesCppTestSrvLib
 	coclass CoCArrayStructFieldTest
 	{
 		[default] interface ICArrayStructFieldTest ;
+	} ;
+
+	// GetBestInterface typekind test components.  All four share one
+	// implementation; they differ only in what GetClassInfo returns.
+	[
+		uuid(AFE0C5BA-F6DC-4EE9-A725-5FB1005B0C47),
+		helpstring("GetClassInfo returns the coclass type info.")
+	]
+	coclass CoBestInterfaceCoclassTest
+	{
+		[default] interface IDualBestInterfaceDerived ;
+		dispinterface IDispBestInterfaceDerived ;
+	} ;
+
+	[
+		uuid(D7B3B661-8743-4CC8-9B89-5132B45BBA39),
+		helpstring("GetClassInfo returns the default interface type info.")
+	]
+	coclass CoBestInterfaceInterfaceTest
+	{
+		[default] interface IDualBestInterfaceDerived ;
+		dispinterface IDispBestInterfaceDerived ;
+	} ;
+
+	[
+		uuid(84DAB286-4561-4A79-ADD6-EB2C2478F3DE),
+		helpstring("GetClassInfo returns the dispinterface type info.")
+	]
+	coclass CoBestInterfaceDispTest
+	{
+		[default] interface IDualBestInterfaceDerived ;
+		dispinterface IDispBestInterfaceDerived ;
+	} ;
+
+	[
+		uuid(2810344D-BB86-43C0-B5A5-F09E2DBF74CA),
+		helpstring("GetClassInfo returns an enum type info.")
+	]
+	coclass CoBestInterfaceEnumTest
+	{
+		[default] interface IDualBestInterfaceDerived ;
+		dispinterface IDispBestInterfaceDerived ;
 	} ;
 } ;

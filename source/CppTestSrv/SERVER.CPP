@@ -21,6 +21,7 @@
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
 #include "CoCArrayStructFieldTest.h"
+#include "CoBestInterfaceTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -123,6 +124,34 @@ CFactoryData g_FactoryDataArray[] =
 		L"Fixed-size array record test component",
 		L"Comtypes.CArrayStructFieldTest.1",
 		L"Comtypes.CArrayStructFieldTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoBestInterfaceCoclassTest,
+		CBestInterfaceTest::CreateInstanceCoclass,
+		L"GetClassInfo returns the coclass type info",
+		L"Comtypes.BestInterfaceCoclassTest.1",
+		L"Comtypes.BestInterfaceCoclassTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoBestInterfaceInterfaceTest,
+		CBestInterfaceTest::CreateInstanceInterface,
+		L"GetClassInfo returns the default interface type info",
+		L"Comtypes.BestInterfaceInterfaceTest.1",
+		L"Comtypes.BestInterfaceInterfaceTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoBestInterfaceDispTest,
+		CBestInterfaceTest::CreateInstanceDispinterface,
+		L"GetClassInfo returns the dispinterface type info",
+		L"Comtypes.BestInterfaceDispTest.1",
+		L"Comtypes.BestInterfaceDispTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoBestInterfaceEnumTest,
+		CBestInterfaceTest::CreateInstanceEnum,
+		L"GetClassInfo returns an enum type info",
+		L"Comtypes.BestInterfaceEnumTest.1",
+		L"Comtypes.BestInterfaceEnumTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;

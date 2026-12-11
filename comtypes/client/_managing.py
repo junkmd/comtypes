@@ -45,20 +45,32 @@ def GetBestInterface(punk: Any) -> Any:
             pci = punk.QueryInterface(typeinfo.IProvideClassInfo2)
             logger.debug("Does implement IProvideClassInfo2")
         tinfo = pci.GetClassInfo()  # TypeInfo for the CoClass
-        # find the interface marked as default
         ta = tinfo.GetTypeAttr()
-        for index in range(ta.cImplTypes):
-            if tinfo.GetImplTypeFlags(index) == 1:
-                break
+        if ta.typekind in (typeinfo.TKIND_INTERFACE, typeinfo.TKIND_DISPATCH):
+            # Some servers return the type info of the default interface
+            # instead of the coclass. Use it as the best interface itself;
+            # walking its implemented types would select a base interface
+            # and silently drop members of the derived one.
+            logger.debug("GetClassInfo returned an interface, not a coclass")
+        elif ta.typekind == typeinfo.TKIND_COCLASS:
+            # find the interface marked as default
+            for index in range(ta.cImplTypes):
+                if tinfo.GetImplTypeFlags(index) == 1:
+                    break
+            else:
+                if ta.cImplTypes != 1:
+                    # Hm, should we use dynamic now?
+                    raise TypeError("No default interface found")
+                # Only one interface implemented, use that (even if
+                # not marked as default).
+                index = 0
+            href = tinfo.GetRefTypeOfImplType(index)
+            tinfo = tinfo.GetRefTypeInfo(href)
         else:
-            if ta.cImplTypes != 1:
-                # Hm, should we use dynamic now?
-                raise TypeError("No default interface found")
-            # Only one interface implemented, use that (even if
-            # not marked as default).
-            index = 0
-        href = tinfo.GetRefTypeOfImplType(index)
-        tinfo = tinfo.GetRefTypeInfo(href)
+            # Not a coclass or an interface. Leave tinfo as is; the
+            # QueryInterface guard below will fail for its GUID and
+            # fall back to a dynamic dispatch object.
+            logger.debug("GetClassInfo returned unexpected typekind %s", ta.typekind)
     except COMError:
         logger.debug("Does NOT implement IProvideClassInfo/IProvideClassInfo2")
         try:
@@ -78,7 +90,12 @@ def GetBestInterface(punk: Any) -> Any:
         punk.QueryInterface(IUnknown, typeattr.guid)
     except COMError:
         logger.debug("Does not implement default interface, returning dynamic object")
-        return comtypes.client.dynamic.Dispatch(punk)
+        try:
+            pdisp = punk.QueryInterface(automation.IDispatch)
+        except COMError:
+            logger.debug("No Dispatch interface: %s", punk)
+            return punk
+        return comtypes.client.dynamic.Dispatch(pdisp)
 
     itf_name = tinfo.GetDocumentation(-1)[0]  # interface name
     tlib = tinfo.GetContainingTypeLib()[0]  # typelib
