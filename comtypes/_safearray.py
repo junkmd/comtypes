@@ -114,6 +114,14 @@ class _tagSAFEARRAYMeta(type(Structure)):
         # untyped `LP_SAFEARRAY`.
         ptr_bases = (_Pointer,)
         for base in bases:
+            if base is Structure:
+                # `self` is `tagSAFEARRAY` itself. Like
+                # `_cominterface_meta` special-cases
+                # `bases == (object,)` for `IUnknown`, do not query
+                # the abstract `Structure` base: it has no storage
+                # info, so on Python 3.14+ accessing its
+                # `__pointer_type__` raises `TypeError`.
+                continue
             parent_ptr = _registered_pointer_type(base)
             if parent_ptr is not None:
                 ptr_bases = (parent_ptr,)
@@ -132,7 +140,12 @@ class _tagSAFEARRAYMeta(type(Structure)):
 
 def _registered_pointer_type(struct_type):
     if sys.version_info >= (3, 14):
-        return getattr(struct_type, "__pointer_type__", None)
+        try:
+            return getattr(struct_type, "__pointer_type__", None)
+        except TypeError:
+            # No storage info (abstract ctypes class): no pointer
+            # type can have been registered for it.
+            return None
     from ctypes import _pointer_type_cache  # type: ignore
 
     return _pointer_type_cache.get(struct_type)
