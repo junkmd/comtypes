@@ -2,11 +2,12 @@
 
 import logging
 import sys
+from _ctypes import COMError
 from ctypes import HRESULT, POINTER, byref, c_ulong, c_void_p
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import comtypes
-from comtypes import GUID, _CoUninitialize
+from comtypes import GUID, _CoUninitialize, hresult
 from comtypes._memberspec import STDMETHOD, ComMemberGenerator, DispMemberGenerator
 from comtypes._post_coinit import _cominterface_meta_patcher as _meta_patch
 from comtypes._post_coinit.instancemethod import instancemethod
@@ -325,16 +326,28 @@ class _compointer_base(c_void_p, metaclass=_compointer_meta):
         if cls._iid_ == getattr(value, "_iid_", None):
             return value
         # Accept an COMObject instance which exposes the interface required.
-        try:
-            table = value._com_pointers_  # type: ignore
-        except AttributeError:
-            pass
-        else:
+        if hasattr(value, "_com_pointers_"):
             try:
-                # a kind of QueryInterface
-                return table[cls._iid_]
-            except KeyError:
-                raise TypeError(f"Interface {cls._iid_} not supported")
+                # Hand out a temporary owning pointer, not the raw
+                # borrowed vtbl pointer: the callee may QueryInterface
+                # and release a temporary during the call, which must
+                # not drive a not-yet-published object (refcount 0)
+                # into its terminal state mid-call.  ctypes keeps the
+                # returned pointer alive for the duration of the call
+                # and releases it afterwards.
+                return value.QueryInterface(cls.__com_interface__)  # type: ignore
+            except COMError as exc:
+                if exc.hresult == hresult.E_NOINTERFACE:
+                    raise TypeError(f"Interface {cls._iid_} not supported") from None
+                if exc.hresult == hresult.CO_E_OBJNOTCONNECTED:
+                    raise TypeError(
+                        f"{value!r} has already been released: its COM "
+                        "reference count reached zero, so it cannot be "
+                        "handed out again. Create a new instance, or "
+                        "retain an owning interface pointer instead of "
+                        "the COMObject itself."
+                    ) from None
+                raise
         return value.QueryInterface(cls.__com_interface__)  # type: ignore
 
 

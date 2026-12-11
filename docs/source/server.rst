@@ -330,6 +330,36 @@ We can now create the object and test the implemented method:
 More details on COM objects
 ***************************
 
-To be written...
+Object lifetime
+---------------
+
+A ``COMObject`` instance follows the lifetime of its COM interface
+pointers.  It starts out *created* but not yet published, with a
+reference count of zero; holding the Python object alone does not
+hold a COM reference.  Once a client holds a pointer the object is
+*alive*, and when the reference count returns to zero the object is
+*dead*.  Dead is terminal: the same instance cannot be handed to a
+client again, and trying to obtain a pointer from it raises
+``COMError`` with ``CO_E_OBJNOTCONNECTED`` instead of the misleading
+``E_NOINTERFACE``.
+
+To keep an object alive across several uses, retain an owning
+interface pointer, for example the result of
+``obj.QueryInterface(IUnknown)``, rather than the ``COMObject``
+itself.  The Python object may still be kept around to read state
+from it after the COM lifetime has ended, but it is no longer a
+factory for new pointers; create a new instance instead.
+
+Subclasses may override ``_final_release_()`` to free resources.  It
+is called exactly once, when the reference count returns to zero;
+the object is already dead at that point, so ``AddRef`` and
+``QueryInterface`` inside the hook do not resurrect it.  It is not
+called for an object that was never published.
+
+The same rule applies to
+``comtypes.server.RegisterActiveObject`` with ``weak=True``: the
+running object table does not hold a reference, so the caller must
+retain an owning interface pointer until the registration is
+revoked.
 
 .. |comtypes| replace:: ``comtypes``

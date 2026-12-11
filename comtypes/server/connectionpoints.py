@@ -123,12 +123,22 @@ class ConnectableObjectMixin:
 
     def __init__(self) -> None:
         super().__init__()
-        self.__connections: dict[type[IDispatch], ConnectionPointImpl] = {}
+        # Keep an owning pointer next to each impl: holding the
+        # COMObject alone does not hold a COM reference, so once a
+        # client released a connection point completely, the impl
+        # would be dead and the next FindConnectionPoint would fail.
+        self.__connections: dict[
+            type[IDispatch], tuple[ConnectionPointImpl, IConnectionPoint]
+        ] = {}
 
         tlib = LoadRegTypeLib(*self._reg_typelib_)
         for itf in self._outgoing_interfaces_:
             typeinfo = tlib.GetTypeInfoOfGuid(itf._iid_)
-            self.__connections[itf] = ConnectionPointImpl(itf, typeinfo)
+            impl = ConnectionPointImpl(itf, typeinfo)
+            self.__connections[itf] = (
+                impl,
+                impl.QueryInterface(IConnectionPoint),
+            )
 
     def IConnectionPointContainer_EnumConnectionPoints(
         self, this: Any, ppEnum: c_void_p
@@ -151,7 +161,7 @@ class ConnectableObjectMixin:
                 # method implementation is called on Python directly. There's
                 # no C layer between which will convert the second parameter
                 # from byref() to pointer().
-                conn = self.__connections[itf]
+                conn, _owning = self.__connections[itf]
                 result = conn.IUnknown_QueryInterface(
                     None, pointer(IConnectionPoint._iid_), ppcp
                 )
@@ -169,4 +179,4 @@ class ConnectableObjectMixin:
         logger.debug("Fire_Event(%s, %s, *%s, **%s)", itf, name, args, kw)
         if isinstance(itf, int):
             itf = self._outgoing_interfaces_[itf]
-        return self.__connections[itf]._call_sinks(name, *args, **kw)
+        return self.__connections[itf][0]._call_sinks(name, *args, **kw)

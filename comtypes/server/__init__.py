@@ -82,8 +82,15 @@ class IClassFactory(IUnknown):
 
 
 def RegisterActiveObject(comobj: comtypes.COMObject, weak: bool = True) -> int:
-    """Registers a pointer as the active object for its class and returns the handle."""
-    punk = comobj._com_pointers_[IUnknown._iid_]
+    """Registers a pointer as the active object for its class and returns the handle.
+
+    With ``weak=True`` the running object table does not hold a
+    reference, so the caller must retain an owning interface
+    pointer (holding the COMObject alone is not enough) until the
+    registration is revoked.  Registering an object whose reference
+    count has already reached zero raises COMError.
+    """
+    punk = comobj._get_com_pointer_(IUnknown._iid_)
     clsid = comobj._reg_clsid_
     flags = comtypes.ACTIVEOBJECT_WEAK if weak else comtypes.ACTIVEOBJECT_STRONG
     return comtypes.RegisterActiveObject(punk, clsid, flags)

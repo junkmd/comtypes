@@ -52,6 +52,8 @@ class ClassFactory(COMObject):
         self._args = args
         self._kw = kw
 
+    # The class object is deliberately immortal: it never enters
+    # the COMObject terminal state.
     def IUnknown_AddRef(self, this: Any) -> int:
         return 2
 
@@ -61,7 +63,7 @@ class ClassFactory(COMObject):
     def _register_class(self) -> None:
         regcls = getattr(self._cls, "_regcls_", self.regcls)
         cookie = c_ulong()
-        ptr = self._com_pointers_[IUnknown._iid_]
+        ptr = self._get_com_pointer_(IUnknown._iid_)
         clsctx = self._cls._reg_clsctx_  # type: ignore
         clsctx &= ~comtypes.CLSCTX_INPROC  # reset the inproc flags
         _CoRegisterClassObject(

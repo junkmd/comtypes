@@ -115,6 +115,99 @@ class Test_IUnknown_AddRef_IUnknown_Release(ut.TestCase):
             release.assert_called_once_with()
 
 
+class Test_COMObject_lifetime(ut.TestCase):
+    """Refcount zero is terminal; retaining a pointer keeps it alive."""
+
+    def test_dead_object_query_interface(self):
+        cuia = uiac.CUIAutomation()
+        punk = cuia.QueryInterface(IUnknown)
+        del punk  # refcount returns to zero: dead, not reusable
+        with self.assertRaises(COMError) as cm:
+            cuia.QueryInterface(IUnknown)
+        self.assertEqual(cm.exception.hresult, hresult.CO_E_OBJNOTCONNECTED)
+        # An unsupported interface is still E_NOINTERFACE, dead or not.
+        with self.assertRaises(COMError) as cm:
+            cuia.QueryInterface(IDispatch)
+        self.assertEqual(cm.exception.hresult, hresult.E_NOINTERFACE)
+        hr = cuia.IUnknown_QueryInterface(
+            None, pointer(IUnknown._iid_), ctypes.c_void_p()
+        )
+        self.assertEqual(hr, hresult.CO_E_OBJNOTCONNECTED)
+
+    def test_retained_pointer_keeps_object_alive(self):
+        cuia = uiac.CUIAutomation()
+        punk = cuia.QueryInterface(IUnknown)
+        self.assertTrue(punk)
+        for _ in range(3):
+            other = cuia.QueryInterface(uiac.IUIAutomation)
+            del other
+        # Still alive because punk holds a reference.
+        self.assertTrue(cuia.QueryInterface(IUnknown))
+
+    def test_from_param_dead_and_unsupported(self):
+        cuia = uiac.CUIAutomation()
+        with self.assertRaises(TypeError) as cm:
+            POINTER(IDispatch).from_param(cuia)
+        self.assertIn("not supported", str(cm.exception))
+        punk = cuia.QueryInterface(IUnknown)
+        del punk
+        with self.assertRaises(TypeError) as cm:
+            POINTER(IUnknown).from_param(cuia)
+        self.assertIn("already been released", str(cm.exception))
+
+    def test_from_param_holds_temporary_reference(self):
+        cuia = uiac.CUIAutomation()
+        with mock.patch.object(cuia, "_final_release_") as release:
+            temp = POINTER(IUnknown).from_param(cuia)
+            # The temporary owning pointer keeps the object alive
+            # even if the callee queries and releases a temporary.
+            inner = temp.QueryInterface(IUnknown)
+            del inner
+            release.assert_not_called()
+            del temp
+            release.assert_called_once_with()
+
+    def test_final_release_exception_still_cleans_up(self):
+        cuia = uiac.CUIAutomation()
+        self.assertEqual(cuia.IUnknown_AddRef(None), 1)
+        with mock.patch.object(
+            cuia, "_final_release_", side_effect=RuntimeError("boom")
+        ) as release:
+            with self.assertRaises(RuntimeError):
+                cuia.IUnknown_Release(None)
+            release.assert_called_once_with()
+            # A second, unbalanced Release does not call it again.
+            self.assertEqual(cuia.IUnknown_Release(None), 0)
+            release.assert_called_once_with()
+        self.assertEqual(cuia._com_pointers_, {})
+        self.assertNotIn(cuia, COMObject._instances_)
+        with self.assertRaises(COMError) as cm:
+            cuia.QueryInterface(IUnknown)
+        self.assertEqual(cm.exception.hresult, hresult.CO_E_OBJNOTCONNECTED)
+
+    def test_no_resurrection_from_final_release(self):
+        cuia = uiac.CUIAutomation()
+        self.assertEqual(cuia.IUnknown_AddRef(None), 1)
+        seen = []
+
+        def hook():
+            seen.append(cuia.IUnknown_AddRef(None))
+            try:
+                cuia.QueryInterface(IUnknown)
+            except COMError as exc:
+                seen.append(exc.hresult)
+
+        with mock.patch.object(cuia, "_final_release_", side_effect=hook):
+            self.assertEqual(cuia.IUnknown_Release(None), 0)
+        self.assertEqual(seen, [0, hresult.CO_E_OBJNOTCONNECTED])
+
+    def test_unbalanced_release_before_publish(self):
+        cuia = uiac.CUIAutomation()
+        self.assertEqual(cuia.IUnknown_Release(None), 0)
+        # Not dead: it was never published, so it can still be used.
+        self.assertTrue(cuia.QueryInterface(IUnknown))
+
+
 class Test_ISupportErrorInfo_InterfaceSupportsErrorInfo(ut.TestCase):
     def test_s_ok(self):
         cuia = uiac.CUIAutomation()

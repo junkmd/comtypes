@@ -68,6 +68,10 @@ class _AdviseConnection:
     cp: IConnectionPoint | None
     cookie: int | None
     receiver: _ReceiverType | None
+    # Owning pointer keeping a COMObject receiver alive for the
+    # duration of the connection; holding the COMObject alone does
+    # not hold a COM reference.
+    _receiver_ptr: IUnknown | None
 
     def __init__(
         self, source: IUnknown, interface: type[IUnknown], receiver: _ReceiverType
@@ -76,6 +80,7 @@ class _AdviseConnection:
         self.cp = None
         self.cookie = None
         self.receiver = None
+        self._receiver_ptr = None
         self._connect(source, interface, receiver)
 
     def _connect(
@@ -84,10 +89,16 @@ class _AdviseConnection:
         cpc = source.QueryInterface(IConnectionPointContainer)
         self.cp = cpc.FindConnectionPoint(byref(interface._iid_))
         logger.debug("Start advise %s", interface)
+        if isinstance(receiver, COMObject):
+            self._receiver_ptr = receiver.QueryInterface(IUnknown)
         # Since `POINTER(IUnknown).from_param`(`_compointer_base.from_param`)
         # can accept a `COMObject` instance, `IConnectionPoint.Advise` can
         # take either a COM object or a COM interface pointer.
-        self.cookie = self.cp.Advise(receiver)  # type: ignore
+        try:
+            self.cookie = self.cp.Advise(receiver)  # type: ignore
+        except Exception:
+            self._receiver_ptr = None
+            raise
         self.receiver = receiver
 
     def disconnect(self) -> None:
@@ -98,6 +109,7 @@ class _AdviseConnection:
             self.cp = None
             self.cookie = None
             del self.receiver
+            self._receiver_ptr = None
 
     def __del__(self) -> None:
         try:
