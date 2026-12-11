@@ -4,7 +4,7 @@
 #
 #
 !MESSAGE Building local out-of-proc server.
-TARGETS = server.exe
+TARGETS = server.exe sta_sentinel_x64.dll sta_sentinel_x86.dll
 
 #
 # Flags - Always compiles debug.
@@ -145,3 +145,16 @@ Server.exe:  $(SERVER_OBJS) outproc.obj
 	link $(EXE_LINK_FLAGS) $(SERVER_OBJS)	               \
 		outproc.obj libcmtd.lib   \
 		libcpmtd.lib $(LIBS) user32.lib gdi32.lib
+
+# In-process STA sentinel DLL for cross-apartment finalizer tests.
+# Built here so CI needs no extra step; loaded registration-free by
+# the test via DllGetClassObject.
+# The in-process DLL must match the Python bitness, unlike the
+# out-of-process server.exe, so build both architectures.  The MSVC
+# environment defaults to x64; the x86 build re-runs vcvarsall for
+# x86 (located via vswhere) in a subshell.
+sta_sentinel_x64.dll: StaSentinel.cpp StaSentinel.def
+	cl /MTd /Zi /Od /D_DEBUG /DUNICODE /EHsc /LD StaSentinel.cpp /link /DEBUG /DEF:StaSentinel.def user32.lib ole32.lib /OUT:sta_sentinel_x64.dll
+
+sta_sentinel_x86.dll: StaSentinel.cpp StaSentinel.def
+	cmd /c "for /f "usebackq tokens=*" %i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%i\VC\Auxiliary\Build\vcvarsall.bat" x86 >nul && cl /MTd /Zi /Od /D_DEBUG /DUNICODE /EHsc /LD StaSentinel.cpp /link /DEBUG /DEF:StaSentinel.def user32.lib ole32.lib /OUT:sta_sentinel_x86.dll"
