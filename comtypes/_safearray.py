@@ -100,6 +100,13 @@ class _tagSAFEARRAYMeta(type(Structure)):
 
     `tagSAFEARRAY` remains a `Structure` subclass with the same
     MRO and layout; only its metaclass changes.
+
+    This metaclass is private and, like the `_com*_meta` classes,
+    is not intended for any class other than `tagSAFEARRAY` and
+    the element-typed subclasses `_make_safearray_type` creates.
+    It therefore assumes every base other than `Structure` itself
+    is such a subclass, with storage info and a registered
+    pointer type.
     """
 
     def __init__(self, name, bases, namespace):
@@ -140,12 +147,7 @@ class _tagSAFEARRAYMeta(type(Structure)):
 
 def _registered_pointer_type(struct_type):
     if sys.version_info >= (3, 14):
-        try:
-            return getattr(struct_type, "__pointer_type__", None)
-        except TypeError:
-            # No storage info (abstract ctypes class): no pointer
-            # type can have been registered for it.
-            return None
+        return getattr(struct_type, "__pointer_type__", None)
     from ctypes import _pointer_type_cache  # type: ignore
 
     return _pointer_type_cache.get(struct_type)
