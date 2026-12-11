@@ -60,7 +60,9 @@ _T_Struct = TypeVar("_T_Struct", bound=ctypes.Structure, infer_variance=True)
 class LP_SAFEARRAY(ctypes._Pointer[tagSAFEARRAY], Generic[_CT]):
     contents: tagSAFEARRAY
     _itemtype_: ClassVar[_CT]  # type: ignore
-    _vartype_: ClassVar[int]
+    # `None` for define-only element types with no known VARTYPE.
+    _vartype_: ClassVar[int | None]
+    _is_creatable: ClassVar[bool]
     _needsfree: bool
 
     @overload

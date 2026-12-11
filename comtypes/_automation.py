@@ -315,6 +315,25 @@ class tagDEC(Structure):
 DECIMAL = tagDEC
 
 
+def _check_safearray_byref(ref):
+    # A define-only SAFEARRAY type with an unsupported element type
+    # (see `comtypes.safearray._make_safearray_type`) has
+    # `_vartype_ = None`: there is no VARTYPE to put in a VARIANT.
+    # Fail before the caller mutates the VARIANT, with the reason.
+    # `ref.contents` would raise `ValueError` for a NULL SAFEARRAY
+    # pointer, so classify by the pointer's element type instead.
+    if (
+        isinstance(ref, _Pointer)
+        and issubclass(type(ref)._type_, _safearray.tagSAFEARRAY)
+        and getattr(ref, "_vartype_", None) is None
+        and hasattr(ref, "_itemtype_")
+    ):
+        raise TypeError(
+            f"Cannot put SAFEARRAY of {ref._itemtype_!r} in VARIANT: "
+            "unsupported element type"
+        )
+
+
 # The VARIANT structure is a good candidate for implementation in a C
 # helper extension.  At least the get/set methods.
 class tagVARIANT(Structure):
@@ -573,6 +592,7 @@ class tagVARIANT(Structure):
             self._.VT_UI8 = value
         elif isinstance(value, _CArgObject):
             ref = value._obj
+            _check_safearray_byref(ref)
             self._.c_void_p = addressof(ref)
             self.__keepref = value
             if isinstance(ref, SupportsRecordInfo):
@@ -584,8 +604,8 @@ class tagVARIANT(Structure):
                 ri.AddRef()
                 self._.pRecInfo = ri
                 self._.pvRecord = cast(value, c_void_p)
-            elif isinstance(ref, _Pointer) and isinstance(
-                ref.contents, _safearray.tagSAFEARRAY
+            elif isinstance(ref, _Pointer) and issubclass(
+                type(ref)._type_, _safearray.tagSAFEARRAY
             ):
                 self.vt = VT_ARRAY | ref._vartype_ | VT_BYREF
                 self._.pparray = cast(value, POINTER(POINTER(_safearray.tagSAFEARRAY)))
@@ -593,6 +613,7 @@ class tagVARIANT(Structure):
                 self.vt = _ctype_to_vartype[type(ref)] | VT_BYREF
         elif isinstance(value, _Pointer):
             ref = value.contents
+            _check_safearray_byref(ref)
             self._.c_void_p = addressof(ref)
             self.__keepref = value
             if isinstance(ref, SupportsRecordInfo):
@@ -608,8 +629,8 @@ class tagVARIANT(Structure):
                 obj = _safearray.SafeArrayCopy(value)
                 memmove(byref(self._), byref(obj), sizeof(obj))
                 self.vt = VT_ARRAY | _safearray.SafeArrayGetVartype(value)
-            elif isinstance(ref, _Pointer) and isinstance(
-                ref.contents, _safearray.tagSAFEARRAY
+            elif isinstance(ref, _Pointer) and issubclass(
+                type(ref)._type_, _safearray.tagSAFEARRAY
             ):
                 self.vt = VT_ARRAY | ref._vartype_ | VT_BYREF
                 self._.pparray = cast(value, POINTER(POINTER(_safearray.tagSAFEARRAY)))

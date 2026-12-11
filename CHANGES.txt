@@ -3,6 +3,7 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
+* Allow defining ``SAFEARRAY`` types with unsupported element types (such as ``SAFEARRAY(int*)``) so generated modules containing them can be imported; creating such an array raises ``TypeError``. By @junkmd.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.
