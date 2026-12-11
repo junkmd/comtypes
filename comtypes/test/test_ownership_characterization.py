@@ -1,0 +1,340 @@
+"""Draft characterization tests for comtypes ownership invariants.
+
+Priority 1: borrowed views (array element / struct field / .contents)
+must not Release; explicit Release must not be repeated by __del__.
+Priority 2: SAFEARRAY create() must validate array.array typecode.
+
+Status: draft, not run on Windows yet.  Tests marked CHARACTERIZATION
+pin current (buggy) behavior and are expected to be updated when the
+fix lands.  Tests marked INVARIANT state the desired behavior and are
+expectedFailure until then.  Dangerous cases are skipped because
+running them on current code is undefined behavior.
+"""
+
+import array
+import gc
+import unittest
+from ctypes import (
+    POINTER,
+    Structure,
+    addressof,
+    c_long,
+    c_void_p,
+    cast,
+    memmove,
+    sizeof,
+)
+from unittest import mock
+
+import comtypes.safearray
+from comtypes import GUID, IUnknown
+from comtypes._safearray import SafeArrayDestroy
+from comtypes.automation import _midlSAFEARRAY
+
+
+class _CountingUnknown(IUnknown):
+    """Interface whose AddRef/Release only count calls.
+
+    The pointer value is fake; no COM method other than the counting
+    AddRef/Release overrides may be called on it.  This isolates the
+    wrapper-side ownership logic from a real COM object, whose
+    refcount would go negative under the current double-Release bug.
+    """
+
+    _iid_ = GUID.create_new()
+    _methods_ = []
+
+    addrefs = 0
+    releases = 0
+
+    # NOTE: type(self) is the POINTER(_CountingUnknown) type, not
+    # _CountingUnknown itself, so the counters must be updated on
+    # _CountingUnknown explicitly; type(self).addrefs += 1 would
+    # shadow the counter on the pointer type and leave this class's
+    # counter at 0 (observed in CI, 2026-12-11).
+    def AddRef(self):  # noqa: N802 - COM naming
+        _CountingUnknown.addrefs += 1
+        return _CountingUnknown.addrefs
+
+    def Release(self):  # noqa: N802 - COM naming
+        _CountingUnknown.releases += 1
+        return _CountingUnknown.releases
+
+
+_FAKE_ADDR = 0x1000
+_FAKE_ADDR2 = 0x2000
+
+
+def _fill_slot(slot_address, value=_FAKE_ADDR):
+    """Write a raw pointer value into a slot without creating a wrapper.
+
+    Simulates a callee filling an [out] array element / struct field
+    with a reference it AddRef'd: the slot owns one obligation.
+    """
+    memmove(slot_address, addressof(c_void_p(value)), sizeof(c_void_p))
+
+
+class _CountingTestCase(unittest.TestCase):
+    def setUp(self):
+        gc.collect()
+        _CountingUnknown.addrefs = 0
+        _CountingUnknown.releases = 0
+
+    def tearDown(self):
+        gc.collect()
+
+
+class BorrowedViewTestCase(_CountingTestCase):
+    """Inventory 1-3: views into existing storage are borrowed."""
+
+    def test_array_element_view_characterization(self):
+        # CHARACTERIZATION: each access creates a wrapper whose
+        # __del__ Releases, although the slot owns only one reference.
+        items = (POINTER(_CountingUnknown) * 1)()
+        _fill_slot(addressof(items))
+        items[0]
+        items[0]
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+    @unittest.expectedFailure
+    def test_array_element_view_invariant(self):
+        # INVARIANT: creating/destroying views changes nothing.
+        items = (POINTER(_CountingUnknown) * 1)()
+        _fill_slot(addressof(items))
+        items[0]
+        items[0]
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 0)
+
+    def test_struct_field_view_characterization(self):
+        # CHARACTERIZATION: same as array element, via struct field.
+        class Holder(Structure):
+            _fields_ = [("p", POINTER(_CountingUnknown))]
+
+        holder = Holder()
+        _fill_slot(addressof(holder))
+        holder.p
+        holder.p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+    @unittest.expectedFailure
+    def test_struct_field_view_invariant(self):
+        class Holder(Structure):
+            _fields_ = [("p", POINTER(_CountingUnknown))]
+
+        holder = Holder()
+        _fill_slot(addressof(holder))
+        holder.p
+        holder.p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 0)
+
+    def test_contents_view_characterization(self):
+        # CHARACTERIZATION: .contents view also Releases on __del__.
+        slot = c_void_p(_FAKE_ADDR)
+        pp = cast(addressof(slot), POINTER(POINTER(_CountingUnknown)))
+        pp.contents
+        pp.contents
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+    @unittest.expectedFailure
+    def test_contents_view_invariant(self):
+        slot = c_void_p(_FAKE_ADDR)
+        pp = cast(addressof(slot), POINTER(POINTER(_CountingUnknown)))
+        pp.contents
+        pp.contents
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 0)
+
+    def test_slice_view_characterization(self):
+        # CHARACTERIZATION: slice elements are views; destroying the
+        # slice Releases once per element.  SAFEARRAY unpack of
+        # interface elements currently balances its manual AddRef
+        # against this Release, so both must change together.
+        items = (POINTER(_CountingUnknown) * 2)()
+        _fill_slot(addressof(items))
+        _fill_slot(addressof(items) + sizeof(c_void_p))
+        ptr = cast(addressof(items), POINTER(POINTER(_CountingUnknown)))
+        elems = ptr[:2]
+        del elems
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+    def test_retained_view_aliases_slot(self):
+        # CHARACTERIZATION (ctypes layer, by design): a retained view
+        # follows the slot contents.  This is the documented ctypes
+        # subobject behavior, not an invariant violation at this
+        # layer; high-level APIs must not leak this aliasing.
+        items = (POINTER(_CountingUnknown) * 1)()
+        _fill_slot(addressof(items), _FAKE_ADDR)
+        view = items[0]
+        self.assertEqual(cast(view, c_void_p).value, _FAKE_ADDR)
+        _fill_slot(addressof(items), _FAKE_ADDR2)
+        self.assertEqual(cast(view, c_void_p).value, _FAKE_ADDR2)
+        del view
+        gc.collect()
+
+    def test_null_view_no_release(self):
+        # Regression: NULL views never Release, before or after fix.
+        items = (POINTER(_CountingUnknown) * 1)()
+        items[0]
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 0)
+
+    @unittest.skip("design decision pending: container cleanup ownership")
+    def test_container_discard_releases_slot(self):
+        # INVARIANT (pending design): discarding a container that owns
+        # slot references releases them exactly once.  Currently the
+        # raw ctypes array has no cleanup, so this leaks; whether the
+        # fix is an owning container type or high-level return paths
+        # is undecided.
+        items = (POINTER(_CountingUnknown) * 1)()
+        _fill_slot(addressof(items))
+        del items
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 1)
+
+
+class ExplicitReleaseTestCase(_CountingTestCase):
+    """Inventory 1-4: explicit Release vs __del__."""
+
+    def _owning_wrapper(self):
+        # Standalone wrapper (cast result), as returned by [out]
+        # parameters and QueryInterface: owns one reference.
+        return cast(c_void_p(_FAKE_ADDR), POINTER(_CountingUnknown))
+
+    def test_owning_wrapper_del_releases_once(self):
+        # The simplest normal case: an owning wrapper that is simply
+        # dropped Releases exactly once.  Edge cases alone would not
+        # catch a fix that breaks this straight path (e.g. never
+        # Releasing, or Releasing on creation as well).
+        p = self._owning_wrapper()
+        del p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.addrefs, 0)
+        self.assertEqual(_CountingUnknown.releases, 1)
+
+    def test_explicit_release_then_del_characterization(self):
+        # CHARACTERIZATION: explicit Release is repeated by __del__.
+        p = self._owning_wrapper()
+        p.Release()
+        del p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+    @unittest.expectedFailure
+    def test_explicit_release_then_del_invariant(self):
+        # INVARIANT: the explicit Release discharges the owned
+        # reference; __del__ must not Release again.
+        p = self._owning_wrapper()
+        p.Release()
+        del p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.releases, 1)
+
+    def test_addref_release_pair_then_del(self):
+        # Regression guard for both current and fixed behavior: an
+        # explicit AddRef/Release pair is balanced by itself, and
+        # __del__ still discharges the owned reference.  A fix that
+        # simply NULLs the pointer on any Release breaks this.
+        p = self._owning_wrapper()
+        p.AddRef()
+        p.Release()
+        del p
+        gc.collect()
+        self.assertEqual(_CountingUnknown.addrefs, 1)
+        self.assertEqual(_CountingUnknown.releases, 2)
+
+
+class SafeArrayArrayArrayTestCase(unittest.TestCase):
+    """Inventory 4-6: create() must validate array.array typecode."""
+
+    def test_matching_typecode(self):
+        # Regression: matching typecode keeps working.
+        sa = _midlSAFEARRAY(c_long).create(array.array("l", [11, 22, 33]))
+        try:
+            self.assertEqual(sa[0], (11, 22, 33))
+        finally:
+            SafeArrayDestroy(sa)
+
+    @unittest.skip("dangerous on current code: over-read (GitHub #18)")
+    def test_smaller_itemsize_rejected(self):
+        # INVARIANT: 'b' elements are smaller than c_long; current
+        # code memmoves past the end of the buffer.
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(c_long).create(array.array("b", [1, 2, 3, 4]))
+
+    def test_larger_itemsize_characterization(self):
+        # CHARACTERIZATION: 'd' elements are truncated to c_long size.
+        sa = _midlSAFEARRAY(c_long).create(array.array("d", [1.0]))
+        try:
+            self.assertEqual(sa[0], (0,))  # low 4 bytes of 1.0 on LE
+        finally:
+            SafeArrayDestroy(sa)
+
+    @unittest.expectedFailure
+    def test_larger_itemsize_invariant(self):
+        sa = None
+        try:
+            with self.assertRaises(TypeError):
+                sa = _midlSAFEARRAY(c_long).create(array.array("d", [1.0]))
+        finally:
+            if sa is not None:
+                # Current code created it and create() leaves
+                # _needsfree False; do not leak in the
+                # expected-failure run.
+                SafeArrayDestroy(sa)
+
+    def test_same_size_different_typecode_characterization(self):
+        # CHARACTERIZATION: float bits are reinterpreted as long.
+        sa = _midlSAFEARRAY(c_long).create(array.array("f", [1.0]))
+        try:
+            self.assertEqual(sa[0], (1065353216,))
+        finally:
+            SafeArrayDestroy(sa)
+
+    @unittest.expectedFailure
+    def test_same_size_different_typecode_invariant(self):
+        # INVARIANT: itemsize equality is not enough; typecode must
+        # correspond to the element type.
+        sa = None
+        try:
+            with self.assertRaises(TypeError):
+                sa = _midlSAFEARRAY(c_long).create(array.array("f", [1.0]))
+        finally:
+            if sa is not None:
+                SafeArrayDestroy(sa)
+
+    @unittest.skip("dangerous on current code: integers become BSTR pointers")
+    def test_owning_element_type_rejected(self):
+        # INVARIANT: element types that own resources (BSTR, VARIANT,
+        # interface pointers, records) reject array.array entirely.
+        from comtypes import BSTR
+
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(BSTR).create(array.array("Q", [0, 0]))
+
+    @unittest.expectedFailure
+    def test_rejection_allocates_nothing(self):
+        # INVARIANT: validation happens before SAFEARRAY creation.
+        original = comtypes.safearray.SafeArrayCreateVectorEx
+        sa = None
+        with mock.patch.object(
+            comtypes.safearray, "SafeArrayCreateVectorEx", wraps=original
+        ) as create_mock:
+            try:
+                with self.assertRaises(TypeError):
+                    sa = _midlSAFEARRAY(c_long).create(array.array("f", [1.0]))
+                create_mock.assert_not_called()
+            finally:
+                if sa is not None:
+                    # Current code created it; do not leak in the
+                    # expected-failure run.
+                    SafeArrayDestroy(sa)
+
+
+if __name__ == "__main__":
+    unittest.main()
