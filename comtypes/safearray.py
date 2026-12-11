@@ -68,8 +68,12 @@ safearray_as_ndarray = _SafeArrayAsNdArrayContextManager()
 def _midlSAFEARRAY(itemtype: "type[_CT]") -> "type[hints.LP_SAFEARRAY[_CT]]":
     """This function mimics the 'SAFEARRAY(aType)' IDL idiom.  It
     returns a subtype of SAFEARRAY, instances will be built with a
-    typecode VT_...  corresponding to the aType, which must be one of
-    the supported ctypes.
+    typecode VT_...  corresponding to the aType.
+
+    Unsupported element types (for example ``POINTER(c_int)`` from a
+    typelib declaring ``SAFEARRAY(int*)``) still define a type, so
+    that generated modules containing them can be imported; only
+    creating such an array raises ``TypeError``.
     """
     try:
         return POINTER(_safearray_type_cache[itemtype])  # type: ignore
@@ -80,31 +84,73 @@ def _midlSAFEARRAY(itemtype: "type[_CT]") -> "type[hints.LP_SAFEARRAY[_CT]]":
 
 
 def _make_safearray_type(itemtype):
+    # Classify the element type exactly once, here.  Element types
+    # fall into three groups:
+    #
+    # - Creatable: the type is in `_ctype_to_vartype` with a VARTYPE
+    #   in `_CREATABLE_VARTYPES`, a record, or a COM interface
+    #   pointer.  These behave as they always have.
+    # - Define-only: everything else that is a type (or `None`, from
+    #   `SAFEARRAY(void)`), such as `POINTER(c_int)`, `c_void_p`,
+    #   `c_wchar_p`, or a plain `Structure`.  Type libraries can
+    #   declare `SAFEARRAY(<such a type>)` and the code generator
+    #   emits `_midlSAFEARRAY(...)` unconditionally, so defining the
+    #   type must not fail; otherwise the whole generated module
+    #   cannot be imported.  Only creating the array fails.
+    #   `HRESULT`, `POINTER(VARIANT)`, and `POINTER(BSTR)` are in
+    #   `_ctype_to_vartype` for the same importability reason, but
+    #   their VARTYPEs are not creatable, so they land here too.
+    # - Not definable: not a type at all.
+    if itemtype is not None and not isinstance(itemtype, type):
+        raise TypeError(f"SAFEARRAY element type must be a type, got {itemtype!r}")
     # Create and return a subclass of tagSAFEARRAY
     meta = type(_safearray.tagSAFEARRAY)
-    sa_type = meta(f"SAFEARRAY_{itemtype.__name__}", (_safearray.tagSAFEARRAY,), {})
+    name = "None" if itemtype is None else itemtype.__name__
+    sa_type = meta(f"SAFEARRAY_{name}", (_safearray.tagSAFEARRAY,), {})
 
+    extra = None
     if itemtype in _ctype_to_vartype:
         vartype = _ctype_to_vartype[itemtype]
-        extra = None
-    elif issubclass(itemtype, SupportsRecordInfo):
+        is_creatable = vartype in _CREATABLE_VARTYPES
+    elif itemtype is not None and issubclass(itemtype, SupportsRecordInfo):
         extra = GetRecordInfoFromGuids(*itemtype._recordinfo_)
         vartype = VT_RECORD
-    elif issubclass(itemtype, POINTER(IDispatch)):
+        is_creatable = True
+    elif itemtype is not None and issubclass(itemtype, POINTER(IDispatch)):
         vartype = VT_DISPATCH
         extra = pointer(itemtype._iid_)
-    elif issubclass(itemtype, POINTER(IUnknown)):
+        is_creatable = True
+    elif itemtype is not None and issubclass(itemtype, POINTER(IUnknown)):
         vartype = VT_UNKNOWN
         extra = pointer(itemtype._iid_)
+        is_creatable = True
     else:
-        raise TypeError(itemtype)
+        vartype = None
+        is_creatable = False
 
     @Patch(POINTER(sa_type))
     class _:
         # Should explain the ideas how SAFEARRAY is used in comtypes
         _itemtype_ = itemtype  # a ctypes type
-        _vartype_ = vartype  # a VARTYPE value: VT_...
+        _vartype_ = vartype  # a VARTYPE value: VT_..., or None if unknown
+        _is_creatable = is_creatable
         _needsfree = False
+
+        @classmethod
+        def _raise_if_not_creatable(cls):
+            if cls._is_creatable:
+                return
+            # There are COM type libraries that define the
+            # `_midlSAFEARRAY(HRESULT)` type; however, creating
+            # `HRESULT` safearray pointer instance does not work.
+            # See also: https://github.com/enthought/comtypes/issues/668
+            vartype_name = _NON_CREATABLE_VARTYPE_NAMES.get(cls._vartype_)
+            if vartype_name is not None:
+                raise TypeError(f"Cannot create SAFEARRAY type {vartype_name}.")
+            raise TypeError(
+                f"Cannot create SAFEARRAY of {cls._itemtype_!r}: "
+                "unsupported element type"
+            )
 
         @classmethod
         def create(cls, value, extra=extra):
@@ -116,14 +162,7 @@ def _make_safearray_type(itemtype):
             one-dimensional arrays.  To create multidimensional arrays,
             numpy arrays must be passed.
             """
-            if cls._vartype_ == VT_HRESULT:
-                raise TypeError(
-                    # There are COM type libraries that define the
-                    # `_midlSAFEARRAY(HRESULT)` type; however, creating `HRESULT`
-                    # safearray pointer instance does not work.
-                    # See also: https://github.com/enthought/comtypes/issues/668
-                    "Cannot create SAFEARRAY type VT_HRESULT."
-                )
+            cls._raise_if_not_creatable()
 
             if comtypes.npsupport.isndarray(value):
                 return cls.create_from_ndarray(value, extra)
@@ -171,8 +210,7 @@ def _make_safearray_type(itemtype):
                 TypeError: If VT_RECORD is used without IRecordInfo.
                 MemoryError: If SafeArrayCreateEx fails.
             """
-            if cls._vartype_ == VT_HRESULT:
-                raise TypeError("Cannot create SAFEARRAY type VT_HRESULT.")
+            cls._raise_if_not_creatable()
             # Validate shape and get dimensions
             shape = get_nested_shape(value)
             if shape is None:
@@ -220,6 +258,7 @@ def _make_safearray_type(itemtype):
 
         @classmethod
         def create_from_ndarray(cls, value, extra, lBound=0):
+            cls._raise_if_not_creatable()
             # If processing VARIANT, makes sure the array type is correct.
             fill_variants = False
             if cls._itemtype_ is VARIANT:
@@ -301,6 +340,12 @@ def _make_safearray_type(itemtype):
 
         def unpack(self):
             """Unpack a POINTER(SAFEARRAY_...) into a Python tuple or ndarray."""
+            # TODO: Define-only element types (see `_make_safearray_type`)
+            # are not guarded here yet.  Unpacking a server-returned
+            # array of such a type goes through the generic path and
+            # may return borrowed views into the array storage.  Such
+            # type definitions are rare, so this is a separate scope
+            # from making them definable.
             dim = _safearray.SafeArrayGetDim(self)
 
             if dim == 0:
@@ -676,14 +721,75 @@ def create_rgsabound(
 # Load after defining _midlSAFEARRAY; _automation uses this factory at runtime.
 from comtypes._automation import (
     VARIANT,
+    VT_BOOL,
+    VT_BSTR,
+    VT_BYREF,
+    VT_CY,
     VT_DATE,
+    VT_DECIMAL,
     VT_DISPATCH,
+    VT_ERROR,
     VT_HRESULT,
+    VT_I1,
+    VT_I2,
+    VT_I4,
+    VT_I8,
+    VT_INT,
+    VT_R4,
+    VT_R8,
     VT_RECORD,
+    VT_UI1,
+    VT_UI2,
+    VT_UI4,
+    VT_UI8,
+    VT_UINT,
     VT_UNKNOWN,
+    VT_VARIANT,
     _ctype_to_vartype,
     tagCY,
     tagDEC,
 )
 from comtypes.automation import IDispatch
 from comtypes.recordinfo import GetRecordInfoFromGuids, SupportsRecordInfo
+
+# VARTYPEs that `SafeArrayCreateEx` / `SafeArrayCreateVectorEx` can
+# create.  An element type in `_ctype_to_vartype` is creatable only
+# if its VARTYPE is in this set; the remaining entries there
+# (`VT_HRESULT`, `VT_BYREF | VT_VARIANT`, `VT_BYREF | VT_BSTR`) exist
+# so that typelibs declaring them can be imported.  Records and COM
+# interface pointers are classified separately in
+# `_make_safearray_type`, but their VARTYPEs are listed here so this
+# set reads as the full list of creatable VARTYPEs.
+_CREATABLE_VARTYPES = frozenset(
+    {
+        VT_I1,
+        VT_I2,
+        VT_I4,
+        VT_I8,
+        VT_UI1,
+        VT_UI2,
+        VT_UI4,
+        VT_UI8,
+        VT_INT,
+        VT_UINT,
+        VT_R4,
+        VT_R8,
+        VT_BOOL,
+        VT_ERROR,
+        VT_CY,
+        VT_DATE,
+        VT_BSTR,
+        VT_DISPATCH,
+        VT_UNKNOWN,
+        VT_VARIANT,
+        VT_DECIMAL,
+        VT_RECORD,
+    }
+)
+
+# Names of the known non-creatable VARTYPEs, for error messages.
+_NON_CREATABLE_VARTYPE_NAMES = {
+    VT_HRESULT: "VT_HRESULT",
+    VT_BYREF | VT_VARIANT: "VT_BYREF | VT_VARIANT",
+    VT_BYREF | VT_BSTR: "VT_BYREF | VT_BSTR",
+}

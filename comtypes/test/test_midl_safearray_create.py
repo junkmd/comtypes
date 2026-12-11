@@ -1,20 +1,63 @@
 import decimal
 import unittest
 from collections import deque
-from ctypes import HRESULT, POINTER, c_double, c_int, c_long, cast, pointer
+from ctypes import (
+    HRESULT,
+    POINTER,
+    Structure,
+    Union,
+    byref,
+    c_byte,
+    c_char,
+    c_char_p,
+    c_double,
+    c_float,
+    c_int,
+    c_long,
+    c_longlong,
+    c_short,
+    c_ubyte,
+    c_uint,
+    c_ulong,
+    c_ulonglong,
+    c_ushort,
+    c_void_p,
+    c_wchar,
+    c_wchar_p,
+    cast,
+    pointer,
+)
+from ctypes.wintypes import VARIANT_BOOL
 from typing import NamedTuple
 
 import comtypes
 import comtypes.safearray
 import comtypes.typeinfo
-from comtypes import CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, safearray
+from comtypes import (
+    BSTR,
+    CLSCTX_INPROC_SERVER,
+    CLSCTX_LOCAL_SERVER,
+    GUID,
+    IUnknown,
+    safearray,
+)
 from comtypes._safearray import (
     SafeArrayGetDim,
     SafeArrayGetLBound,
     SafeArrayGetUBound,
     tagSAFEARRAY,
 )
-from comtypes.automation import VARIANT, _midlSAFEARRAY, tagCY, tagDEC
+from comtypes.automation import (
+    SCODE,
+    VARIANT,
+    VT_ARRAY,
+    VT_BYREF,
+    VT_I4,
+    IDispatch,
+    _midlSAFEARRAY,
+    tagCY,
+    tagDEC,
+)
 from comtypes.client import CreateObject, GetModule
 from comtypes.test.find_memleak import find_memleak
 
@@ -147,6 +190,149 @@ class Test_midlSAFEARRAY_create(unittest.TestCase):
 
         bytes = find_memleak(func, target="mallocspy")
         self.assertFalse(bytes, "Leaks %d bytes" % bytes)
+
+
+class Test_midlSAFEARRAY_element_type_classification(unittest.TestCase):
+    """Element types that `tlbparser`/`codegenerator` can emit.
+
+    `Parser.make_type` produces, recursively: the `COMTYPES` entries
+    (fundamental types and typedefs such as `BSTR`/`SCODE`/
+    `HRESULT`, `PTR(IDispatch)`/`PTR(IUnknown)`, `STRING`/`WSTRING`
+    for `char*`/`wchar_t*`, `None` for `void`), `VT_PTR` pointer
+    types, `VT_CARRAY` array types, `VT_SAFEARRAY` nested types, and
+    `VT_USERDEFINED` references (enum alias, record, union,
+    interface, coclass, alias, external symbol).  Every such element
+    type must at least define, so a generated module containing it
+    can be imported; only the supported ones can be created.
+    Records are covered by `test_record` above, since they need a
+    registered typelib.
+    """
+
+    def test_creatable_element_types(self):
+        cases = [
+            ("VT_I1 (char)", c_char),
+            ("VT_I1 (signed char)", c_byte),
+            ("VT_I2", c_short),
+            ("VT_I4 / VT_INT / enum alias", c_int),
+            ("VT_I4 (long)", c_long),
+            ("VT_ERROR (SCODE)", SCODE),
+            ("VT_I8 / VT_CY", c_longlong),
+            ("VT_UI1", c_ubyte),
+            ("VT_UI2", c_ushort),
+            ("VT_UI4 / VT_UINT", c_uint),
+            ("VT_UI4 (unsigned long)", c_ulong),
+            ("VT_UI8", c_ulonglong),
+            ("VT_R4", c_float),
+            ("VT_R8 / VT_DATE", c_double),
+            ("VT_BOOL", VARIANT_BOOL),
+            ("VT_BSTR", BSTR),
+            ("VT_VARIANT", VARIANT),
+            ("VT_CY (tagCY)", tagCY),
+            ("VT_DECIMAL", tagDEC),
+            ("VT_DISPATCH", POINTER(IDispatch)),
+            ("VT_UNKNOWN", POINTER(IUnknown)),
+            ("interface pointer", POINTER(IUIAutomation)),
+        ]
+        for label, itemtype in cases:
+            with self.subTest(label=label):
+                sa_type = _midlSAFEARRAY(itemtype)
+                self.assertIs(sa_type, _midlSAFEARRAY(itemtype))
+                self.assertTrue(sa_type._is_creatable)
+                sa = sa_type.create([])
+                self.assertIsInstance(sa, sa_type)
+                self.assertEqual(sa.unpack(), ())
+
+    def test_define_only_element_types(self):
+        class PlainStruct(Structure):
+            _fields_ = [("x", c_long)]
+
+        class PlainUnion(Union):
+            _fields_ = [("x", c_long), ("y", c_double)]
+
+        cases = [
+            ("VT_HRESULT", HRESULT),
+            ("VT_BYREF | VT_VARIANT", POINTER(VARIANT)),
+            ("VT_BYREF | VT_BSTR", POINTER(BSTR)),
+            ("VT_PTR to VT_I4 (SAFEARRAY(int*))", POINTER(c_int)),
+            ("VT_PTR to VT_I2", POINTER(c_short)),
+            ("VT_PTR to VT_R8", POINTER(c_double)),
+            ("VT_PTR to VT_HRESULT", POINTER(HRESULT)),
+            ("VT_PTR to VT_VOID", c_void_p),
+            ("VT_PTR to VT_PTR to VT_I4", POINTER(POINTER(c_int))),
+            ("VT_PTR to VT_UNKNOWN", POINTER(POINTER(IUnknown))),
+            ("VT_PTR to VT_DISPATCH", POINTER(POINTER(IDispatch))),
+            ("VT_LPSTR (STRING)", c_char_p),
+            ("VT_LPWSTR (WSTRING)", c_wchar_p),
+            ("VT_PTR to VT_LPSTR", POINTER(c_char_p)),
+            ("VT_PTR to VT_LPWSTR", POINTER(c_wchar_p)),
+            ("wchar_t", c_wchar),
+            ("VT_VOID", None),
+            ("plain structure (e.g. GUID)", GUID),
+            ("structure without recordinfo", PlainStruct),
+            ("union", PlainUnion),
+            ("VT_PTR to structure", POINTER(PlainStruct)),
+            ("VT_CARRAY of VT_I4", c_int * 3),
+            ("VT_CARRAY of VT_CARRAY", (c_double * 2) * 3),
+            ("VT_PTR to VT_CARRAY", POINTER(c_int * 3)),
+            ("VT_SAFEARRAY of VT_I4", _midlSAFEARRAY(c_long)),
+            ("VT_PTR to VT_SAFEARRAY", POINTER(_midlSAFEARRAY(c_long))),
+            ("interface itself", IUIAutomation),
+            ("IDispatch itself", IDispatch),
+            ("IUnknown itself", IUnknown),
+            ("coclass itself", CUIAutomation),
+        ]
+        for label, itemtype in cases:
+            with self.subTest(label=label):
+                sa_type = _midlSAFEARRAY(itemtype)
+                self.assertIs(sa_type, _midlSAFEARRAY(itemtype))
+                self.assertFalse(sa_type._is_creatable)
+                with self.assertRaises(TypeError):
+                    sa_type.create([])
+                with self.assertRaises(TypeError):
+                    sa_type.create_rectangular([[]])
+                with self.assertRaises(TypeError):
+                    sa_type.create_from_ndarray(None, None)
+                with self.assertRaises(TypeError):
+                    sa_type.from_param([])
+                with self.assertRaises(TypeError):
+                    POINTER(sa_type).from_param([])
+                with self.assertRaises(TypeError):
+                    POINTER(sa_type)()[0] = []
+                # An existing (here NULL) instance still passes
+                # through, so the type can be used opaquely.
+                null_sa = sa_type()
+                self.assertIs(sa_type.from_param(null_sa), null_sa)
+
+    def test_variant_byref_define_only_unknown_vartype(self):
+        # `_vartype_` is None for these, so there is no VARTYPE to
+        # put in a VARIANT; that must fail clearly, before the
+        # VARIANT is mutated, instead of in the `vt` arithmetic.
+        for label, itemtype in [
+            ("VT_PTR to VT_I4 (SAFEARRAY(int*))", POINTER(c_int)),
+            ("VT_PTR to VT_VOID", c_void_p),
+            ("VT_VOID", None),
+        ]:
+            with self.subTest(label=label):
+                sa = _midlSAFEARRAY(itemtype)()
+                variant = VARIANT()
+                with self.assertRaises(TypeError):
+                    variant.value = byref(sa)
+                self.assertEqual(variant.vt, 0)  # VT_EMPTY, unchanged
+                with self.assertRaises(TypeError):
+                    VARIANT(pointer(sa))
+        # A NULL instance of a creatable type still goes byref.
+        variant = VARIANT(byref(_midlSAFEARRAY(c_long)()))
+        self.assertEqual(variant.vt, VT_ARRAY | VT_I4 | VT_BYREF)
+
+    def test_not_a_type(self):
+        for label, itemtype in [
+            ("string", "c_int"),
+            ("instance", c_long(1)),
+            ("list", []),
+        ]:
+            with self.subTest(label=label):
+                with self.assertRaises(TypeError):
+                    _midlSAFEARRAY(itemtype)
 
 
 class Point(NamedTuple):
