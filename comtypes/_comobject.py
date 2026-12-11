@@ -1,5 +1,6 @@
 import logging
 import queue
+import threading
 from _ctypes import COMError, CopyComPointer
 from collections.abc import Callable, Sequence
 from ctypes import (
@@ -205,6 +206,14 @@ class COMObject:
     __typelib: "hints.ITypeLib"
     _com_pointers_: dict[GUID, "hints.LP_LP_Vtbl"]
     _dispimpl_: dict[tuple[comtypes.dispid, int], Callable[..., Any]]
+    # Supported IIDs, kept after the terminal transition so that
+    # "already released" can be told apart from "not supported".
+    _supported_iids_: set[GUID]
+    # True once the reference count has returned to zero.  Terminal:
+    # the object cannot be handed out again; retain an owning
+    # interface pointer, not the COMObject, to keep it alive.
+    _is_dead_: bool
+    _lifetime_lock_: threading.RLock
 
     def __new__(cls, *args: Any, **kw: Any) -> "hints.Self":
         self = super().__new__(cls)
@@ -225,7 +234,16 @@ class COMObject:
         # The _com_pointers_ instance variable maps string interface iids
         # to C compatible COM pointers.
         self._com_pointers_ = {}
-        # COM refcount starts at zero.
+        self._supported_iids_ = set()
+        self._is_dead_ = False
+        # Guards the created -> alive -> dead transitions against
+        # QueryInterface/AddRef/Release racing on other threads.
+        # Reentrant because CopyComPointer() calls AddRef back into
+        # this object on the same thread.
+        self._lifetime_lock_ = threading.RLock()
+        # COM refcount starts at zero.  The object is "created" but
+        # not yet published; holding the COMObject alone does not
+        # hold a COM reference.
         self._refcnt = c_long(0)
 
         # Some interfaces have a default implementation in COMObject:
@@ -260,6 +278,7 @@ class COMObject:
         iids, vtbl = create_vtbl_mapping(itf, finder)
         for iid in iids:
             self._com_pointers_[iid] = pointer(pointer(vtbl))
+            self._supported_iids_.add(iid)
         if hasattr(itf, "_disp_methods_"):
             self._dispimpl_ = create_dispimpl(itf, finder)
 
@@ -314,21 +333,66 @@ class COMObject:
 
     #########################################################
     # IUnknown methods implementations
+    #
+    # Lifetime: created (refcount 0, not yet published) -> alive
+    # (refcount >= 1) -> dead (refcount returned to 0).  Dead is
+    # terminal; the object is not a factory for new pointers.
+    # Whoever wants to keep it alive retains an owning interface
+    # pointer, not the COMObject itself.
+    def _dead_error_(self) -> COMError:
+        return COMError(
+            hresult.CO_E_OBJNOTCONNECTED,
+            f"{self!r} has already been released: its COM reference "
+            "count reached zero, so it cannot be handed out again. "
+            "Create a new instance, or retain an owning interface "
+            "pointer (for example from QueryInterface) instead of "
+            "the COMObject itself.",
+            (None, None, None, 0, None),
+        )
+
+    def _get_com_pointer_(self, iid: GUID) -> "hints.LP_LP_Vtbl":
+        """Return the raw vtbl pointer for *iid*.
+
+        Raises KeyError for an unsupported interface and COMError
+        (CO_E_OBJNOTCONNECTED) once the object is dead.  The result
+        is borrowed: it does not AddRef, so callers must already
+        hold a reference or pass it on synchronously.
+        """
+        with self._lifetime_lock_:
+            if iid not in self._supported_iids_:
+                raise KeyError(iid)
+            if self._is_dead_:
+                raise self._dead_error_()
+            return self._com_pointers_[iid]
+
     def IUnknown_AddRef(
         self,
         this: Any,
         _increment: Callable[[c_long], int] = _InterlockedIncrement,
         _debug=_debug,
     ) -> int:
-        result = _increment(self._refcnt)
-        if result == 1:
-            self.__keep__(self)
+        with self._lifetime_lock_:
+            result = _increment(self._refcnt)
+            if self._is_dead_:
+                # Resurrection attempt, for example AddRef from
+                # _final_release_().  Undo it; dead is terminal.
+                _InterlockedDecrement(self._refcnt)
+                logger.warning("%r.AddRef() on a released object", self)
+                return 0
+            if result == 1:
+                self.__keep__(self)
         _debug("%r.AddRef() -> %s", self, result)
         return result
 
     def _final_release_(self) -> None:
         """This method may be overridden in subclasses
-        to free allocated resources or so."""
+        to free allocated resources or so.
+
+        It is called exactly once, when the COM reference count
+        returns to zero.  The object is already dead at that
+        point: AddRef and QueryInterface will not resurrect it.
+        It is not called for an object that was never published.
+        """
         pass
 
     def IUnknown_Release(
@@ -341,13 +405,28 @@ class COMObject:
         # must still be available, although module level variables may
         # have been deleted already - so we supply it as default
         # argument.
-        result = _decrement(self._refcnt)
+        with self._lifetime_lock_:
+            result = _decrement(self._refcnt)
+            if result < 0:
+                # Unbalanced Release: either the object is already
+                # dead or it was never published.  Restore the
+                # count instead of letting it go negative.
+                _InterlockedIncrement(self._refcnt)
+                logger.warning("%r.Release() with no reference held", self)
+                return 0
+            if result == 0:
+                # Mark dead before _final_release_() so the hook
+                # cannot resurrect the object.
+                self._is_dead_ = True
         _debug("%r.Release() -> %s", self, result)
         if result == 0:
-            self._final_release_()
-            self.__unkeep__(self)
-            # Hm, why isn't this cleaned up by the cycle gc?
-            self._com_pointers_ = {}
+            try:
+                self._final_release_()
+            finally:
+                with self._lifetime_lock_:
+                    # Hm, why isn't this cleaned up by the cycle gc?
+                    self._com_pointers_ = {}
+                self.__unkeep__(self)
         return result
 
     def IUnknown_QueryInterface(
@@ -360,38 +439,47 @@ class COMObject:
         # XXX This is probably too slow.
         # riid[0].hashcode() alone takes 33 us!
         iid = riid[0]
-        ptr = self._com_pointers_.get(iid, None)
-        if ptr is not None:
+        with self._lifetime_lock_:
+            if iid not in self._supported_iids_:
+                _debug("%r.QueryInterface(%s) -> E_NOINTERFACE", self, iid)
+                return hresult.E_NOINTERFACE
+            if self._is_dead_:
+                _debug("%r.QueryInterface(%s) -> CO_E_OBJNOTCONNECTED", self, iid)
+                return hresult.CO_E_OBJNOTCONNECTED
+            ptr = self._com_pointers_[iid]
             # CopyComPointer(src, dst) calls AddRef!
             _debug("%r.QueryInterface(%s) -> S_OK", self, iid)
             return CopyComPointer(ptr, ppvObj)
-        _debug("%r.QueryInterface(%s) -> E_NOINTERFACE", self, iid)
-        return hresult.E_NOINTERFACE
 
     def QueryInterface(self, interface: type[_T_IUnknown]) -> _T_IUnknown:
         "Query the object for an interface pointer"
         # This method is NOT the implementation of
         # IUnknown::QueryInterface, instead it is supposed to be
         # called on an COMObject by user code.  It allows to get COM
-        # interface pointers from COMObject instances.
-        ptr = self._com_pointers_.get(interface._iid_, None)
-        if ptr is None:
-            raise COMError(
-                hresult.E_NOINTERFACE,
-                FormatError(hresult.E_NOINTERFACE),
-                (None, None, None, 0, None),
-            )
-        # CopyComPointer(src, dst) calls AddRef!
-        result = POINTER(interface)()
-        CopyComPointer(ptr, byref(result))
-        return result  # type: ignore
+        # interface pointers from COMObject instances.  The returned
+        # pointer owns a reference; retaining it is what keeps the
+        # object alive.
+        with self._lifetime_lock_:
+            if interface._iid_ not in self._supported_iids_:
+                raise COMError(
+                    hresult.E_NOINTERFACE,
+                    FormatError(hresult.E_NOINTERFACE),
+                    (None, None, None, 0, None),
+                )
+            if self._is_dead_:
+                raise self._dead_error_()
+            ptr = self._com_pointers_[interface._iid_]
+            # CopyComPointer(src, dst) calls AddRef!
+            result = POINTER(interface)()
+            CopyComPointer(ptr, byref(result))
+            return result  # type: ignore
 
     ################################################################
     # ISupportErrorInfo::InterfaceSupportsErrorInfo implementation
     def ISupportErrorInfo_InterfaceSupportsErrorInfo(
         self, this: Any, riid: "_Pointer[GUID]"
     ) -> int:
-        if riid[0] in self._com_pointers_:
+        if riid[0] in self._supported_iids_:
             return hresult.S_OK
         return hresult.S_FALSE
 
@@ -476,7 +564,10 @@ class COMObject:
             # call to DispInvoke will return a HRESULT instead of raising
             # an error.
             interface = self._com_interfaces_[0]
-            ptr = self._com_pointers_[interface._iid_]
+            try:
+                ptr = self._get_com_pointer_(interface._iid_)
+            except COMError:
+                return hresult.CO_E_OBJNOTCONNECTED
             return _DispInvoke(
                 ptr,
                 tinfo,
