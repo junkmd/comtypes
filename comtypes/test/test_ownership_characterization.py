@@ -28,7 +28,6 @@ import array
 import unittest
 from ctypes import (
     POINTER,
-    Structure,
     addressof,
     c_long,
     c_void_p,
@@ -93,7 +92,15 @@ class _CountingTestCase(unittest.TestCase):
 
 
 class BorrowedViewTestCase(_CountingTestCase):
-    """Inventory 1-3: views into existing storage are borrowed."""
+    """Inventory 1-3: views into existing storage are borrowed.
+
+    Pruned to what parts A/B do not reach with exact counts: the
+    array-element pair is the exact-count discriminator, .contents
+    and slice are routes A/B do not exercise, and aliasing/NULL/
+    container-discard are specification pins.  The struct-field
+    pair was removed because part B covers that route end to end
+    through the record unk field.
+    """
 
     def test_array_element_view_characterization(self):
         # CHARACTERIZATION: each access creates a wrapper whose
@@ -111,28 +118,6 @@ class BorrowedViewTestCase(_CountingTestCase):
         _fill_slot(addressof(items))
         items[0]
         items[0]
-        self.assertEqual(_CountingUnknown.releases, 0)
-
-    def test_struct_field_view_characterization(self):
-        # CHARACTERIZATION: same as array element, via struct field.
-        class Holder(Structure):
-            _fields_ = [("p", POINTER(_CountingUnknown))]
-
-        holder = Holder()
-        _fill_slot(addressof(holder))
-        holder.p
-        holder.p
-        self.assertEqual(_CountingUnknown.releases, 2)
-
-    @unittest.expectedFailure
-    def test_struct_field_view_invariant(self):
-        class Holder(Structure):
-            _fields_ = [("p", POINTER(_CountingUnknown))]
-
-        holder = Holder()
-        _fill_slot(addressof(holder))
-        holder.p
-        holder.p
         self.assertEqual(_CountingUnknown.releases, 0)
 
     def test_contents_view_characterization(self):
@@ -196,8 +181,14 @@ class BorrowedViewTestCase(_CountingTestCase):
         self.assertEqual(_CountingUnknown.releases, 1)
 
 
-class ExplicitReleaseTestCase(_CountingTestCase):
-    """Inventory 1-4: explicit Release vs __del__."""
+class OwningWrapperTestCase(_CountingTestCase):
+    """The normal-path canary.
+
+    Explicit Release and the AddRef/Release pair are measured by
+    part A (exact probe) and part B (survival), so their fake
+    versions were pruned; only the simplest normal case remains
+    here as the discriminator baseline.
+    """
 
     def _owning_wrapper(self):
         # Standalone wrapper (cast result), as returned by [out]
@@ -213,34 +204,6 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         del p
         self.assertEqual(_CountingUnknown.addrefs, 0)
         self.assertEqual(_CountingUnknown.releases, 1)
-
-    def test_explicit_release_then_del_characterization(self):
-        # CHARACTERIZATION: explicit Release is repeated by __del__.
-        p = self._owning_wrapper()
-        p.Release()
-        del p
-        self.assertEqual(_CountingUnknown.releases, 2)
-
-    @unittest.expectedFailure
-    def test_explicit_release_then_del_invariant(self):
-        # INVARIANT: the explicit Release discharges the owned
-        # reference; __del__ must not Release again.
-        p = self._owning_wrapper()
-        p.Release()
-        del p
-        self.assertEqual(_CountingUnknown.releases, 1)
-
-    def test_addref_release_pair_then_del(self):
-        # Regression guard for both current and fixed behavior: an
-        # explicit AddRef/Release pair is balanced by itself, and
-        # __del__ still discharges the owned reference.  A fix that
-        # simply NULLs the pointer on any Release breaks this.
-        p = self._owning_wrapper()
-        p.AddRef()
-        p.Release()
-        del p
-        self.assertEqual(_CountingUnknown.addrefs, 1)
-        self.assertEqual(_CountingUnknown.releases, 2)
 
 
 class _FinalReleaseCounter(COMObject):
