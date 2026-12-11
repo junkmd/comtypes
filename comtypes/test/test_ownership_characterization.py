@@ -4,11 +4,16 @@ Priority 1: borrowed views (array element / struct field / .contents)
 must not Release; explicit Release must not be repeated by __del__.
 Priority 2: SAFEARRAY create() must validate array.array typecode.
 
-Status: draft, not run on Windows yet.  Tests marked CHARACTERIZATION
-pin current (buggy) behavior and are expected to be updated when the
-fix lands.  Tests marked INVARIANT state the desired behavior and are
-expectedFailure until then.  Dangerous cases are skipped because
-running them on current code is undefined behavior.
+Status: draft.  Tests marked CHARACTERIZATION pin current (buggy)
+behavior and are expected to be updated when the fix lands.  Tests
+marked INVARIANT state the desired behavior and are expectedFailure
+until then.  Dangerous cases are skipped because running them on
+current code is undefined behavior.
+
+Two angles measure the same client-side ownership obligation: the
+fake-counting unit tests below, and ComObjectIntegrationTestCase,
+which goes through a real COMObject and QueryInterface (part A of
+the test architecture; part B is the out-of-process C++ sentinel).
 """
 
 import array
@@ -27,7 +32,7 @@ from ctypes import (
 from unittest import mock
 
 import comtypes.safearray
-from comtypes import GUID, IUnknown
+from comtypes import GUID, COMObject, IUnknown
 from comtypes._safearray import SafeArrayDestroy
 from comtypes.automation import _midlSAFEARRAY
 
@@ -247,6 +252,153 @@ class ExplicitReleaseTestCase(_CountingTestCase):
         gc.collect()
         self.assertEqual(_CountingUnknown.addrefs, 1)
         self.assertEqual(_CountingUnknown.releases, 2)
+
+
+class _FinalReleaseCounter(COMObject):
+    """COMObject that only records how often it reaches final release."""
+
+    _com_interfaces_ = [IUnknown]
+
+    def __init__(self):
+        self.final_releases = 0
+
+    def _final_release_(self):
+        self.final_releases += 1
+
+
+class ComObjectIntegrationTestCase(unittest.TestCase):
+    """Part A: the same obligation, through COMObject + QueryInterface.
+
+    Observable state is _final_release_ (refcount reaching zero) and,
+    where a double Release must not cross zero, the refcount probed
+    through a balanced AddRef/Release pair on a held reference (the
+    server is ours, so the returned count is exact).  Crossing zero
+    early is not an option: final release clears _com_pointers_, so
+    any wrapper still held afterwards points at a freed vtable and
+    its Release is an access violation (observed in CI, 2026-12-11).
+    The held wrapper therefore carries two references, so the double
+    Release under test lands at one instead of zero.
+    """
+
+    def _make_held(self, extra_refs=0):
+        obj = _FinalReleaseCounter()
+        hold = obj.QueryInterface(IUnknown)
+        for _ in range(extra_refs):
+            hold.AddRef()
+        return obj, hold
+
+    def _probe_refcount(self, hold):
+        count = hold.AddRef() - 1
+        hold.Release()
+        return count
+
+    def _drain(self, hold):
+        # Discharge every reference `hold` carries, exactly reaching
+        # zero on its destruction and never calling through the
+        # freed vtable afterwards.
+        for _ in range(self._probe_refcount(hold) - 1):
+            hold.Release()
+
+    def test_qi_wrapper_del_releases_once(self):
+        # Normal case, integration angle: dropping the only owning
+        # wrapper final-releases the object exactly once.
+        obj = _FinalReleaseCounter()
+        p = obj.QueryInterface(IUnknown)
+        del p
+        gc.collect()
+        self.assertEqual(obj.final_releases, 1)
+
+    def test_explicit_release_then_del_characterization(self):
+        # CHARACTERIZATION: explicit Release is repeated by __del__.
+        # Starting from hold(2) + p(1), two Releases land at one:
+        # one of the held references was consumed by the repeat.
+        obj, hold = self._make_held(extra_refs=1)
+        p = obj.QueryInterface(IUnknown)
+        p.Release()
+        del p
+        gc.collect()
+        self.assertEqual(obj.final_releases, 0)
+        self.assertEqual(self._probe_refcount(hold), 1)
+        del hold
+        gc.collect()
+        self.assertEqual(obj.final_releases, 1)
+
+    @unittest.expectedFailure
+    def test_explicit_release_then_del_invariant(self):
+        # INVARIANT: only p's own reference is discharged, leaving
+        # both held references intact.
+        obj, hold = self._make_held(extra_refs=1)
+        p = obj.QueryInterface(IUnknown)
+        p.Release()
+        del p
+        gc.collect()
+        try:
+            self.assertEqual(obj.final_releases, 0)
+            self.assertEqual(self._probe_refcount(hold), 2)
+        finally:
+            self._drain(hold)
+            del hold
+            gc.collect()
+
+    def test_addref_release_pair_then_del(self):
+        # Regression guard: a balanced AddRef/Release pair plus
+        # wrapper destruction discharges exactly the owned reference;
+        # final release happens only when `hold` is dropped.
+        obj, hold = self._make_held()
+        p = obj.QueryInterface(IUnknown)
+        p.AddRef()
+        p.Release()
+        del p
+        gc.collect()
+        self.assertEqual(obj.final_releases, 0)
+        del hold
+        gc.collect()
+        self.assertEqual(obj.final_releases, 1)
+
+    def _array_with_slot_reference(self):
+        # Slot owns one reference: assignment AddRefs (reference_fix),
+        # dropping the source wrapper discharges its own reference.
+        obj, hold = self._make_held(extra_refs=1)
+        items = (POINTER(IUnknown) * 1)()
+        p = obj.QueryInterface(IUnknown)
+        items[0] = p
+        del p
+        gc.collect()
+        self.assertEqual(obj.final_releases, 0)
+        return obj, hold, items
+
+    def test_array_element_view_characterization(self):
+        # CHARACTERIZATION: two view accesses Release twice against
+        # the slot's single obligation.  Starting from hold(2) +
+        # slot(1), landing at one means a held reference was consumed.
+        obj, hold, items = self._array_with_slot_reference()
+        items[0]
+        items[0]
+        gc.collect()
+        self.assertEqual(obj.final_releases, 0)
+        self.assertEqual(self._probe_refcount(hold), 1)
+        del hold, items
+        gc.collect()
+        self.assertEqual(obj.final_releases, 1)
+
+    @unittest.expectedFailure
+    def test_array_element_view_invariant(self):
+        # INVARIANT: view creation/destruction changes nothing; all
+        # three references (hold x2, slot) remain.
+        obj, hold, items = self._array_with_slot_reference()
+        items[0]
+        items[0]
+        gc.collect()
+        try:
+            self.assertEqual(obj.final_releases, 0)
+            self.assertEqual(self._probe_refcount(hold), 3)
+        finally:
+            if self._probe_refcount(hold) > 1:
+                # Discharge the slot obligation explicitly.
+                items[0].Release()
+            self._drain(hold)
+            del hold, items
+            gc.collect()
 
 
 class SafeArrayArrayArrayTestCase(unittest.TestCase):
