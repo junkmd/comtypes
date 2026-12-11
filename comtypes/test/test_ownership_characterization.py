@@ -10,10 +10,12 @@ marked INVARIANT state the desired behavior and are expectedFailure
 until then.  Dangerous cases are skipped because running them on
 current code is undefined behavior.
 
-Two angles measure the same client-side ownership obligation: the
-fake-counting unit tests below, and ComObjectIntegrationTestCase,
-which goes through a real COMObject and QueryInterface (part A of
-the test architecture; part B is the out-of-process C++ sentinel).
+Three angles measure the same client-side ownership obligation:
+the fake-counting unit tests below, ComObjectIntegrationTestCase
+through a real COMObject and QueryInterface (part A), and
+SentinelE2ETestCase through the out-of-process C++ sentinel server
+(part B).  Their failure modes differ, so which angle fails
+discriminates the cause.
 
 No gc.collect() anywhere: the wrappers under test form no reference
 cycles, so CPython refcounting destroys them deterministically at
@@ -468,3 +470,143 @@ class SafeArrayArrayArrayTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SentinelE2ETestCase(unittest.TestCase):
+    """Part B: the same obligation, through the C++ sentinel server.
+
+    The server (CoOutRecordTest, out of process) is an independent
+    implementation, so it is the oracle: GetLiveSentinelCount says
+    whether the sentinel object still exists.  Exact AddRef/Release
+    counts are not observable here, because the client-side proxy
+    absorbs them; what is observable is premature death (a borrowed
+    view destroying the proxy while its slot still owns the
+    reference) and leaks (the sentinel outliving every wrapper).
+    That is a different failure mode from parts A and the unit
+    tests, which is the point of the second angle.  No server
+    extension is needed for this: a server-held reference would
+    only mask the premature death this part exists to observe.
+
+    Server creation per test is a few milliseconds (the server
+    process is already running); no gc.collect(), no find_memleak.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from comtypes.client import GetModule
+
+        try:
+            GetModule(("{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}", 1, 0, 0))
+            import comtypes.gen.ComtypesCppTestSrvLib as lib
+        except (ImportError, OSError):
+            raise unittest.SkipTest("This depends on the out of process COM-server.")
+        cls.lib = lib
+
+    def _server(self):
+        from comtypes import CLSCTX_LOCAL_SERVER
+        from comtypes.client import CreateObject
+
+        return CreateObject(
+            "Comtypes.OutRecordTest",
+            clsctx=CLSCTX_LOCAL_SERVER,
+            interface=self.lib.IOutRecordTest,
+        )
+
+    def _clear_record(self, obj, rec):
+        # RecordClear releases the record's fields.  If the sentinel
+        # is already dead, the unk slot dangles, so null it first and
+        # let RecordClear free only the BSTR.
+        from comtypes.recordinfo import GetRecordInfoFromGuids
+
+        if obj.GetLiveSentinelCount() == 0:
+            rec.unk = None
+        ri = GetRecordInfoFromGuids(*self.lib.StructOutRecordTest._recordinfo_)
+        ri.RecordClear(addressof(rec))
+
+    def test_sentinel_wrapper_del_releases_once(self):
+        # Normal case, E2E angle: dropping the owning wrapper
+        # destroys the sentinel exactly once.
+        obj = self._server()
+        s = obj.GetSentinel()
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        del s
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
+    def test_explicit_release_then_del(self):
+        # Explicit Release plus wrapper destruction: the proxy
+        # absorbs the second Release, so the observable outcome is
+        # the same as the correct one.  This guards against a leak
+        # or crash on this route, not against the double Release
+        # itself; parts A and the unit tests measure that.
+        obj = self._server()
+        s = obj.GetSentinel()
+        s.Release()
+        del s
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
+    def test_addref_release_pair_then_del(self):
+        # Regression guard: a balanced pair plus destruction still
+        # destroys the sentinel exactly once.
+        obj = self._server()
+        s = obj.GetSentinel()
+        s.AddRef()
+        s.Release()
+        del s
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
+    def test_record_unk_view_characterization(self):
+        # CHARACTERIZATION: two field accesses Release twice against
+        # the record slot's single obligation, destroying the
+        # sentinel while the record is still alive.
+        obj = self._server()
+        rec = obj.GetRecord(4)
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        rec.unk
+        rec.unk
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+        self._clear_record(obj, rec)
+
+    @unittest.expectedFailure
+    def test_record_unk_view_invariant(self):
+        # INVARIANT: field access changes nothing; the sentinel
+        # lives until the record's obligation is discharged.
+        obj = self._server()
+        rec = obj.GetRecord(4)
+        rec.unk
+        rec.unk
+        try:
+            self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        finally:
+            self._clear_record(obj, rec)
+
+    def test_variant_value_access_keeps_sentinel_alive(self):
+        # The VARIANT value getter AddRefs, so each access returns
+        # an owning wrapper; dropping them and then the VARIANT
+        # destroys the sentinel exactly once.
+        from comtypes.automation import VARIANT
+
+        obj = self._server()
+        s = obj.GetSentinel()
+        v = VARIANT()
+        v.value = s
+        del s
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        v.value
+        v.value
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        del v
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
+
+    def test_safearray_unpack_keeps_sentinel_alive(self):
+        # SAFEARRAY unpack balances its manual AddRef against the
+        # element wrappers' Release; this must change together with
+        # the borrowed-view fix, or the sentinel leaks or dies early.
+        obj = self._server()
+        s = obj.GetSentinel()
+        arr = _midlSAFEARRAY(POINTER(IUnknown)).from_param([s])
+        del s
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        arr[0]
+        self.assertEqual(obj.GetLiveSentinelCount(), 1)
+        del arr
+        self.assertEqual(obj.GetLiveSentinelCount(), 0)
