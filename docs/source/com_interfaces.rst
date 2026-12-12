@@ -283,6 +283,171 @@ This is the IDL definition, slightly simplified (from Microsoft's
             ]
 
 
+The ``IDispatch`` as a Python class
++++++++++++++++++++++++++++++++++++
+
+.. py:class:: comtypes.automation.IDispatch
+
+    In this package, ``IDispatch`` is defined as a pure Python class,
+    inheriting from ``IUnknown``, with all its high-level wrapper methods.
+
+    .. py:method:: GetTypeInfoCount()
+
+        This wraps the `IDispatch::GetTypeInfoCount <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-gettypeinfocount>`_
+        foreign function call.  Returns the number of type information
+        interfaces that an object provides (either 0 or 1).
+
+    .. py:method:: GetTypeInfo(index, lcid=0)
+
+        This wraps the `IDispatch::GetTypeInfo <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-gettypeinfo>`_
+        foreign function call.  Retrieves the type information for an
+        object, which can be used to get the type information for an
+        interface.
+
+        *index* is the index of the type information to return (usually 0).
+        *lcid* is the locale identifier.
+
+        Returns a ``POINTER(ITypeInfo)`` instance.
+
+    .. py:method:: GetIDsOfNames(names, lcid=0)
+
+        This wraps the `IDispatch::GetIDsOfNames <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-getidsofnames>`_
+        foreign function call.  Maps a set of names to a corresponding set
+        of dispatch identifiers (dispids).
+
+        *names* is a sequence of strings (method or property names).
+        *lcid* is the locale identifier.
+
+        Returns a list of dispids (integers) corresponding to the input names.
+
+    .. py:method:: Invoke(dispid, lcid=0, wFlags=0, args=())
+
+        This wraps the `IDispatch::Invoke <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-invoke>`_
+        foreign function call.  Provides access to properties and methods
+        exposed by an object.
+
+        *dispid* is the dispatch identifier of the member to invoke.
+        *lcid* is the locale identifier.
+        *wFlags* is a combination of ``DISPATCH_METHOD``, ``DISPATCH_PROPERTYGET``,
+        ``DISPATCH_PROPERTYPUT``, ``DISPATCH_PROPERTYPUTREF`` flags.
+        *args* is a sequence of arguments to pass to the method or property.
+
+        Returns the result of the invocation (for methods and property getters)
+        or ``None`` (for property setters).
+
+    The interface class must define the following class attributes in addition
+    to those inherited from ``IUnknown``:
+
+    .. py:attribute:: _disp_methods_
+
+        a sequence describing the methods and properties of this dispatch
+        interface.  Members must be listed in the order they appear in the
+        type library.  Each entry is created using ``DISPMETHOD`` or
+        ``DISPPROPERTY``.
+
+    If one or more of the dispatch members reference the interface class
+    itself, it is possible to assign the ``_disp_methods_`` attribute
+    *after* the class statement like this:
+
+    .. sourcecode:: python
+
+        class ISomeDispInterface(IDispatch):
+            _iid_ = GUID(...)
+
+        ISomeDispInterface._disp_methods_ = [...,]
+
+
+The ``_disp_methods_`` list
+---------------------------
+
+Dispatch methods and properties are described using ``DISPMETHOD`` and
+``DISPPROPERTY``.  Unlike vtable methods, dispatch members are identified
+by their *dispid* (dispatch identifier), which is an integer assigned in
+the IDL definition.  The dispid is used as the key for ``Invoke`` calls.
+
+.. py:function:: comtypes.DISPMETHOD(idlflags, restype, methodname, dispid, *argspec)
+
+    *idlflags* is a list of IDL flags for the method.  Possible values
+    include ``helpstring(HelpText)``, ``"hidden"``, ``"restricted"``.
+
+    *restype* is the return type of the method (usually ``HRESULT``).
+
+    *methodname* is the name of the method.
+
+    *dispid* is the dispatch identifier (integer) for this method.
+
+    *argspec* is a sequence of tuples, each item describing one argument
+    for the method, and must contain several items:
+
+        1. a sequence of IDL flags: ``"in"``, ``"out"``, ``"retval"``, ``"lcid"``, ``"optional"``.
+
+        2. type of the argument.
+
+        3. argument name.
+
+.. py:function:: comtypes.DISPPROPERTY(idlflags, proptype, propname, dispid)
+
+    *idlflags* is a list of IDL flags for the property.  Possible values
+    include ``helpstring(HelpText)``, ``"hidden"``, ``"restricted"``,
+    ``"propget"`` for a read-only property, ``"proput"`` for a write-only
+    property, or both ``"propget"``, ``"proput"`` for a read-write property.
+
+    *proptype* is the type of the property value.
+
+    *propname* is the name of the property.
+
+    *dispid* is the dispatch identifier (integer) for this property.
+
+    For read-write properties, getter and setter share the same dispid.
+    The ``Invoke`` call distinguishes them using the *wFlags* parameter
+    (``DISPATCH_PROPERTYGET`` vs ``DISPATCH_PROPERTYPUT``).
+
+
+An Example: IDispatch Interface
++++++++++++++++++++++++++++++++
+
+This is a simple dispatch interface example.  ``ICustomDispatch`` inherits
+from ``IDispatch`` and defines two methods and one property.
+
+This is the IDL definition:
+
+.. sourcecode:: idl
+
+    [
+        object,
+        uuid(12345678-1234-1234-1234-123456789ABC),
+        pointer_default(unique)
+    ]
+    interface ICustomDispatch : IDispatch
+    {
+        [id(1), helpstring("Method that returns a string")]
+        HRESULT GetName([out, retval] BSTR* pName);
+
+        [id(2), helpstring("Method that takes an integer")]
+        HRESULT SetValue([in] LONG value);
+
+        [propget, id(3), helpstring("Read-only property")]
+        HRESULT Value([out, retval] LONG* pValue);
+    }
+
+|comtypes| interface class:
+
+.. sourcecode:: python
+
+    from ctypes import *
+    from comtypes import GUID, COMMETHOD
+    from comtypes.automation import IDispatch, DISPMETHOD, DISPPROPERTY, BSTR
+
+    class ICustomDispatch(IDispatch):
+        _iid_ = GUID("{12345678-1234-1234-1234-123456789ABC}")
+        _disp_methods_ = [
+            DISPMETHOD([], HRESULT, "GetName", 1,
+                       (['out', 'retval'], POINTER(BSTR), "pName")),
+            DISPMETHOD([], HRESULT, "SetValue", 2,
+                       (['in'], c_long, "value")),
+            DISPPROPERTY(['propget'], c_long, "Value", 3),
+        ]
+
 Using COM interfaces
 ********************
 
@@ -529,6 +694,60 @@ When the metaclass finds that the ``GetGUID`` method **already has**
 an implementation, it will not overwrite it.  Instead, it creates an
 interface method with the name ``_GetGUID`` that you can use to get
 the raw functionality.
+
+
+More about the IDispatch metaclass
+**********************************
+
+The Python class ``IDispatch``, which is the base interface of all
+dispatch interfaces, uses a metaclass that automatically creates Python
+methods and properties for the COM members described in the
+``_disp_methods_`` list.
+
+For a dispatch member described by a ``DISPMETHOD``, the metaclass
+generates a Python method that, when called, performs the following
+steps:
+
+1. Calls ``GetIDsOfNames`` (if the dispid is not yet cached) to obtain
+   the dispatch identifier for the method name.
+2. Prepares the arguments as ``VARIANT`` values.
+3. Calls ``Invoke`` with the dispid, ``DISPATCH_METHOD`` flag, and the
+   arguments.
+4. Converts the returned ``VARIANT`` to a Python object and returns it.
+
+For a dispatch member described by a ``DISPPROPERTY`` with ``"propget"``,
+the metaclass generates a Python property.  Accessing the property
+performs steps similar to a method call, but uses the
+``DISPATCH_PROPERTYGET`` flag.  If the property also has ``"proput"``,
+a setter is generated that uses the ``DISPATCH_PROPERTYPUT`` flag.
+
+The metaclass caches the dispid for each member name after the first
+``GetIDsOfNames`` call, so subsequent calls only require the ``Invoke``
+step.  This caching is stored in the instance's ``_ids`` dictionary.
+
+For the ``ICustomDispatch`` interface mentioned above, the metaclass
+creates methods and properties with these signatures automatically:
+
+.. sourcecode:: python
+
+    class ICustomDispatch(IDispatch):
+        _iid_ = GUID("{12345678-1234-1234-1234-123456789ABC}")
+        # code for this method generated by the IDispatch metaclass at
+        # runtime
+        # def GetName(self):
+        #     # GetIDsOfNames("GetName") -> dispid 1 (cached)
+        #     # Invoke(1, DISPATCH_METHOD, ...) -> VARIANT
+        #     # return VARIANT as Python string
+        #
+        # def SetValue(self, value):
+        #     # GetIDsOfNames("SetValue") -> dispid 2 (cached)
+        #     # Invoke(2, DISPATCH_METHOD, value) -> None
+        #
+        # @property
+        # def Value(self):
+        #     # GetIDsOfNames("Value") -> dispid 3 (cached)
+        #     # Invoke(3, DISPATCH_PROPERTYGET, ...) -> VARIANT
+        #     # return VARIANT as Python int
 
 
 .. |comtypes| replace:: ``comtypes``
