@@ -9,7 +9,7 @@ import unittest
 from _ctypes import COMError
 from typing import TYPE_CHECKING, ClassVar, TypeVar
 
-from comtypes import CLSCTX_LOCAL_SERVER, IUnknown, _safearray
+from comtypes import CLSCTX_LOCAL_SERVER, IUnknown
 from comtypes.client import CreateObject, GetModule
 from comtypes.hresult import DISP_E_EXCEPTION, DISP_E_TYPEMISMATCH, E_INVALIDARG
 from comtypes.safearray import _midlSAFEARRAY
@@ -99,7 +99,6 @@ class _ValueRecordScenariosMixin(_TCBase):
             _create_record(id=200, seq=0, checksum=20042),
         ]
         lp = _get_value_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         result = ifc.FirstValueRecord(lp)
         self.assertEqual(result.id, 200)
@@ -135,7 +134,6 @@ class _ValueRecordScenariosMixin(_TCBase):
             _create_record(id=203, seq=2, checksum=20362),
         ]
         lp = _get_value_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         result = ifc.FirstValueRecord(lp)
         self.assertEqual(result.id, 201)
@@ -247,7 +245,6 @@ class TestVtableValueRecordSafeArray(_ValueRecordScenariosMixin, unittest.TestCa
         ifc = _create_server(self.interface)
         records = []
         lp = _get_value_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         with self.assertRaises(COMError) as cm:
             ifc.FirstValueRecord(lp)
@@ -364,7 +361,6 @@ class TestDispatchValueRecordSafeArray(_ValueRecordScenariosMixin, unittest.Test
         ifc = _create_server(self.interface)
         records = []
         lp = _get_value_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         with self.assertRaises(COMError) as cm:
             ifc.FirstValueRecord(lp)

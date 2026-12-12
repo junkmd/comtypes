@@ -511,12 +511,18 @@ class tagVARIANT(Structure):
             obj = _midlSAFEARRAY(VARIANT).create(value)
             memmove(byref(self._), byref(obj), sizeof(obj))
             self.vt = VT_ARRAY | obj._vartype_
+            # Ownership of the array moved into this VARIANT;
+            # the creating wrapper must not destroy it.
+            obj._needsfree = False
         elif isinstance(value, array.array):
             vartype = _arraycode_to_vartype[value.typecode]
             typ = _vartype_to_ctype[vartype]
             obj = _midlSAFEARRAY(typ).create(value)
             memmove(byref(self._), byref(obj), sizeof(obj))
             self.vt = VT_ARRAY | obj._vartype_
+            # Ownership of the array moved into this VARIANT;
+            # the creating wrapper must not destroy it.
+            obj._needsfree = False
         elif comtypes.npsupport.isndarray(value):
             # Try to convert a simple array of basic types.
             descr = value.dtype.descr[0][1]
@@ -528,6 +534,9 @@ class tagVARIANT(Structure):
                 obj = _midlSAFEARRAY(typ).create(value)
             memmove(byref(self._), byref(obj), sizeof(obj))
             self.vt = VT_ARRAY | obj._vartype_
+            # Ownership of the array moved into this VARIANT;
+            # the creating wrapper must not destroy it.
+            obj._needsfree = False
         elif isinstance(value, SupportsRecordInfo):
             guids = value._recordinfo_
             ri = GetRecordInfoFromGuids(*guids)
