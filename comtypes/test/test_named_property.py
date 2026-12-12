@@ -84,6 +84,39 @@ class TestNamedPropertyDescriptor(unittest.TestCase):
         with self.assertRaises(AttributeError):
             Dummy().Prop = 42
 
+    def test_argument_counting_pairs_getter_and_setter(self):
+        # (getter paramflags, setter paramflags, expected nargs)
+        # Flags: 1=[in], 2=[out], 3=[in,out], 5=[in,lcid], 10=[out,retval].
+        cases = [
+            ([10], [3], 0),  # lone [in,out] value (VB6-style propput)
+            ([1, 10], [1, 3], 1),  # [in] index, [in,out] value
+            ([3, 10], [3, 1], 1),  # [in,out] index, [in] value
+            ([5, 10], [5, 1], 0),  # lcid is not a property argument
+            ([1, 5, 10], [1, 5, 1], 1),  # index plus lcid
+            ([10], [1], 0),  # plain property
+        ]
+        gen = ComPropertyGenerator("Dummy")
+        for get_flags, set_flags, expected in cases:
+            with self.subTest(get=get_flags, set=set_flags):
+                get_spec = _ComMemberSpec(
+                    None,
+                    "_get_Prop",
+                    (),
+                    tuple((f, None) for f in get_flags),
+                    ("propget",),
+                    None,
+                )
+                set_spec = _ComMemberSpec(
+                    None,
+                    "_set_Prop",
+                    (),
+                    tuple((f, None) for f in set_flags),
+                    ("propput",),
+                    None,
+                )
+                self.assertEqual(gen.to_propget_keys(get_spec)[2], expected)
+                self.assertEqual(gen.to_propput_keys(set_spec)[2], expected)
+
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class TestDualNamedProperty(unittest.TestCase):

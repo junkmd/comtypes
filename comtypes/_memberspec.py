@@ -442,6 +442,22 @@ _PropFunc = Callable[..., Any] | None
 _DocType = str | None
 
 
+def _is_property_arg(paramflags: int) -> bool:
+    """Whether a parameter is supplied by the property user.
+
+    The low three PARAMFLAG bits are FIN (1), FOUT (2) and FLCID (4).
+    Count parameters with no direction flag (treated as input, as in
+    `_fix_inout_args`), `[in]` and `[in,out]`; do not count `[out]`
+    (including `[out,retval]`) or `[in,lcid]`, for which generated
+    modules always pass 0.
+    """
+    return paramflags & 7 in (0, 1, 3)
+
+
+def _count_property_args(paramflags: Sequence["hints.ParamFlagType"]) -> int:
+    return sum(1 for f in paramflags if _is_property_arg(f[0]))
+
+
 class PropertyMapping:
     def __init__(self):
         self._data: dict[tuple[str, _DocType, int], list[_PropFunc]] = {}
@@ -531,21 +547,19 @@ class ComPropertyGenerator(PropertyGenerator):
     def to_propget_keys(self, m: _ComMemberSpec) -> tuple[str, _DocType, int]:
         assert m.name.startswith("_get_")
         assert m.paramflags is not None
-        nargs = len([f for f in m.paramflags if f[0] & 7 in (0, 1)])
-        # XXX or should we do this?
-        # nargs = len([f for f in paramflags if (f[0] & 1) or (f[0] == 0)])
+        nargs = _count_property_args(m.paramflags)
         return m.name[len("_get_") :], m.doc, nargs
 
     def to_propput_keys(self, m: _ComMemberSpec) -> tuple[str, _DocType, int]:
         assert m.name.startswith("_set_")
         assert m.paramflags is not None
-        nargs = len([f for f in m.paramflags if f[0] & 7 in (0, 1)]) - 1
+        nargs = _count_property_args(m.paramflags) - 1
         return m.name[len("_set_") :], m.doc, nargs
 
     def to_propputref_keys(self, m: _ComMemberSpec) -> tuple[str, _DocType, int]:
         assert m.name.startswith("_setref_")
         assert m.paramflags is not None
-        nargs = len([f for f in m.paramflags if f[0] & 7 in (0, 1)]) - 1
+        nargs = _count_property_args(m.paramflags) - 1
         return m.name[len("_setref_") :], m.doc, nargs
 
 
