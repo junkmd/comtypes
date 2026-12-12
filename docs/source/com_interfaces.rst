@@ -309,28 +309,34 @@ The ``IDispatch`` as a Python class
 
         Returns a ``POINTER(ITypeInfo)`` instance.
 
-    .. py:method:: GetIDsOfNames(names, lcid=0)
+    .. py:method:: GetIDsOfNames(*names, lcid=0)
 
         This wraps the `IDispatch::GetIDsOfNames <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-getidsofnames>`_
         foreign function call.  Maps a set of names to a corresponding set
         of dispatch identifiers (dispids).
 
-        *names* is a sequence of strings (method or property names).
-        *lcid* is the locale identifier.
+        *names* is a variable number of string arguments (method or property names).
+        *lcid* is the locale identifier (keyword-only argument).
 
         Returns a list of dispids (integers) corresponding to the input names.
 
-    .. py:method:: Invoke(dispid, lcid=0, wFlags=0, args=())
+        Example::
+
+            disp.GetIDsOfNames("Add", "Item")
+
+    .. py:method:: Invoke(dispid, *args, _invkind=1, _lcid=0)
 
         This wraps the `IDispatch::Invoke <https://learn.microsoft.com/en-us/windows/win32/api/oaidl/nf-oaidl-idispatch-invoke>`_
         foreign function call.  Provides access to properties and methods
         exposed by an object.
 
         *dispid* is the dispatch identifier of the member to invoke.
-        *lcid* is the locale identifier.
-        *wFlags* is a combination of ``DISPATCH_METHOD``, ``DISPATCH_PROPERTYGET``,
-        ``DISPATCH_PROPERTYPUT``, ``DISPATCH_PROPERTYPUTREF`` flags.
-        *args* is a sequence of arguments to pass to the method or property.
+        *args* are positional arguments to pass to the method or property.
+        *_invkind* is the invocation kind (keyword-only), one of
+        ``DISPATCH_METHOD`` (1), ``DISPATCH_PROPERTYGET`` (2),
+        ``DISPATCH_PROPERTYPUT`` (4), ``DISPATCH_PROPERTYPUTREF`` (8).
+        Defaults to ``DISPATCH_METHOD``.
+        *_lcid* is the locale identifier (keyword-only). Defaults to 0.
 
         Returns the result of the invocation (for methods and property getters)
         or ``None`` (for property setters).
@@ -341,9 +347,10 @@ The ``IDispatch`` as a Python class
     .. py:attribute:: _disp_methods_
 
         a sequence describing the methods and properties of this dispatch
-        interface.  Members must be listed in the order they appear in the
-        type library.  Each entry is created using ``DISPMETHOD`` or
-        ``DISPPROPERTY``.
+        interface.  Each entry is created using ``DISPMETHOD`` or
+        ``DISPPROPERTY``.  Unlike vtable methods, dispatch members are
+        identified by their *dispid* (dispatch identifier), so the order
+        in the list is not significant.
 
     If one or more of the dispatch members reference the interface class
     itself, it is possible to assign the ``_disp_methods_`` attribute
@@ -365,42 +372,49 @@ Dispatch methods and properties are described using ``DISPMETHOD`` and
 by their *dispid* (dispatch identifier), which is an integer assigned in
 the IDL definition.  The dispid is used as the key for ``Invoke`` calls.
 
-.. py:function:: comtypes.DISPMETHOD(idlflags, restype, methodname, dispid, *argspec)
+The *dispid* is specified as a ``dispid()`` instance inside the *idlflags*
+sequence, not as a separate argument.
 
-    *idlflags* is a list of IDL flags for the method.  Possible values
-    include ``helpstring(HelpText)``, ``"hidden"``, ``"restricted"``.
+.. py:function:: comtypes.DISPMETHOD(idlflags, restype, methodname, *argspec)
 
-    *restype* is the return type of the method (usually ``HRESULT``).
+    *idlflags* is a list of IDL flags for the method.  Must contain a
+    ``dispid`` instance (e.g., ``dispid(1)``) that carries the DISPID of
+    this member.  May also contain string flags such as ``helpstring(...)``,
+    ``"hidden"``, ``"restricted"``, ``"propget"``, ``"propput"``,
+    ``"propputref"``.
 
-    *methodname* is the name of the method.
+    *restype* is the return type of the dispatch method as a ``ctypes`` type,
+    or ``None`` when the method returns nothing (``void``).
 
-    *dispid* is the dispatch identifier (integer) for this method.
+    *methodname* is the name of the dispatch method.
 
-    *argspec* is a sequence of tuples, each item describing one argument
-    for the method, and must contain several items:
+    *argspec* is zero or more argument specifiers, each describing one
+    parameter of the method. Each element is a tuple that can be:
 
-        1. a sequence of IDL flags: ``"in"``, ``"out"``, ``"retval"``, ``"lcid"``, ``"optional"``.
+        - ``(flags, type)`` for a parameter with no name.
+        - ``(flags, type, name)`` for a named parameter.
+        - ``(flags, type, name, default)`` for a named parameter with
+          a default value.
 
-        2. type of the argument.
+        *flags* is a list of strings chosen from ``"in"``, ``"out"``,
+        ``"lcid"``, ``"retval"``, and ``"optional"``.  Pass ``[]`` for a
+        plain input parameter with no special attributes.
 
-        3. argument name.
+.. py:function:: comtypes.DISPPROPERTY(idlflags, proptype, propname)
 
-.. py:function:: comtypes.DISPPROPERTY(idlflags, proptype, propname, dispid)
+    *idlflags* is a list of IDL flags for the property.  Must contain a
+    ``dispid`` instance (e.g., ``dispid(3)``) that carries the DISPID of
+    this member.  May also contain string flags such as ``helpstring(...)``,
+    ``"hidden"``, ``"restricted"``, ``"readonly"`` (for a read-only
+    property), or neither (for a read-write property).
 
-    *idlflags* is a list of IDL flags for the property.  Possible values
-    include ``helpstring(HelpText)``, ``"hidden"``, ``"restricted"``,
-    ``"propget"`` for a read-only property, ``"proput"`` for a write-only
-    property, or both ``"propget"``, ``"proput"`` for a read-write property.
+    *proptype* is the ``ctypes`` type of the property value.
 
-    *proptype* is the type of the property value.
-
-    *propname* is the name of the property.
-
-    *dispid* is the dispatch identifier (integer) for this property.
+    *propname* is the name of the dispatch property.
 
     For read-write properties, getter and setter share the same dispid.
-    The ``Invoke`` call distinguishes them using the *wFlags* parameter
-    (``DISPATCH_PROPERTYGET`` vs ``DISPATCH_PROPERTYPUT``).
+    The setter uses ``DISPATCH_PROPERTYPUTREF`` (8) when the value is a
+    COM object, otherwise ``DISPATCH_PROPERTYPUT`` (4).
 
 
 An Example: IDispatch Interface
@@ -409,25 +423,33 @@ An Example: IDispatch Interface
 This is a simple dispatch interface example.  ``ICustomDispatch`` inherits
 from ``IDispatch`` and defines two methods and one property.
 
-This is the IDL definition:
+.. note::
+
+   This example shows a **pure dispinterface** (declared with the
+   ``dispinterface`` keyword in IDL), which is called via ``IDispatch::Invoke``.
+   A **dual interface** (declared with ``interface`` and inheriting from
+   ``IDispatch``) has a vtable and is called via ``_methods_`` instead.
+   The ``_disp_methods_`` attribute is used only for pure dispinterfaces.
+
+This is the IDL definition for a pure dispinterface:
 
 .. sourcecode:: idl
 
     [
-        object,
-        uuid(12345678-1234-1234-1234-123456789ABC),
-        pointer_default(unique)
+        uuid(12345678-1234-1234-1234-123456789ABC)
     ]
-    interface ICustomDispatch : IDispatch
+    dispinterface ICustomDispatch
     {
-        [id(1), helpstring("Method that returns a string")]
-        HRESULT GetName([out, retval] BSTR* pName);
+        properties:
+            [id(3), helpstring("Read-only property"), readonly]
+            long Value;
 
-        [id(2), helpstring("Method that takes an integer")]
-        HRESULT SetValue([in] LONG value);
+        methods:
+            [id(1), helpstring("Method that returns a string")]
+            BSTR GetName();
 
-        [propget, id(3), helpstring("Read-only property")]
-        HRESULT Value([out, retval] LONG* pValue);
+            [id(2), helpstring("Method that takes an integer")]
+            void SetValue([in] long value);
     }
 
 |comtypes| interface class:
@@ -435,17 +457,19 @@ This is the IDL definition:
 .. sourcecode:: python
 
     from ctypes import *
-    from comtypes import GUID, COMMETHOD
+    from comtypes import GUID, dispid, helpstring
     from comtypes.automation import IDispatch, DISPMETHOD, DISPPROPERTY, BSTR
 
     class ICustomDispatch(IDispatch):
         _iid_ = GUID("{12345678-1234-1234-1234-123456789ABC}")
         _disp_methods_ = [
-            DISPMETHOD([], HRESULT, "GetName", 1,
-                       (['out', 'retval'], POINTER(BSTR), "pName")),
-            DISPMETHOD([], HRESULT, "SetValue", 2,
+            DISPMETHOD([dispid(1), helpstring("Method that returns a string")],
+                       BSTR, "GetName"),
+            DISPMETHOD([dispid(2), helpstring("Method that takes an integer")],
+                       None, "SetValue",
                        (['in'], c_long, "value")),
-            DISPPROPERTY(['propget'], c_long, "Value", 3),
+            DISPPROPERTY([dispid(3), helpstring("Read-only property"), "readonly"],
+                         c_long, "Value"),
         ]
 
 Using COM interfaces
@@ -708,22 +732,23 @@ For a dispatch member described by a ``DISPMETHOD``, the metaclass
 generates a Python method that, when called, performs the following
 steps:
 
-1. Calls ``GetIDsOfNames`` (if the dispid is not yet cached) to obtain
-   the dispatch identifier for the method name.
+1. Extracts the dispid from the member's ``idlflags`` (stored as a
+   ``dispid()`` instance).
 2. Prepares the arguments as ``VARIANT`` values.
-3. Calls ``Invoke`` with the dispid, ``DISPATCH_METHOD`` flag, and the
+3. Calls ``Invoke`` with the dispid, the appropriate invocation kind
+   (``DISPATCH_METHOD``, ``DISPATCH_PROPERTYGET``, etc.), and the
    arguments.
 4. Converts the returned ``VARIANT`` to a Python object and returns it.
 
-For a dispatch member described by a ``DISPPROPERTY`` with ``"propget"``,
-the metaclass generates a Python property.  Accessing the property
-performs steps similar to a method call, but uses the
-``DISPATCH_PROPERTYGET`` flag.  If the property also has ``"proput"``,
-a setter is generated that uses the ``DISPATCH_PROPERTYPUT`` flag.
+For a dispatch member described by a ``DISPPROPERTY``, the metaclass
+generates a Python property.  The getter uses ``DISPATCH_PROPERTYGET``.
+If the property is not marked ``"readonly"``, a setter is generated that
+uses ``DISPATCH_PROPERTYPUTREF`` when the value is a COM object,
+otherwise ``DISPATCH_PROPERTYPUT``.
 
-The metaclass caches the dispid for each member name after the first
-``GetIDsOfNames`` call, so subsequent calls only require the ``Invoke``
-step.  This caching is stored in the instance's ``_ids`` dictionary.
+The dispid is statically embedded in the member specification (from the
+type library) and passed directly to ``Invoke``; ``GetIDsOfNames`` is
+not called at runtime for members declared in ``_disp_methods_``.
 
 For the ``ICustomDispatch`` interface mentioned above, the metaclass
 creates methods and properties with these signatures automatically:
@@ -735,19 +760,24 @@ creates methods and properties with these signatures automatically:
         # code for this method generated by the IDispatch metaclass at
         # runtime
         # def GetName(self):
-        #     # GetIDsOfNames("GetName") -> dispid 1 (cached)
+        #     # dispid from idlflags (dispid(1))
         #     # Invoke(1, DISPATCH_METHOD, ...) -> VARIANT
         #     # return VARIANT as Python string
         #
         # def SetValue(self, value):
-        #     # GetIDsOfNames("SetValue") -> dispid 2 (cached)
+        #     # dispid from idlflags (dispid(2))
         #     # Invoke(2, DISPATCH_METHOD, value) -> None
         #
         # @property
         # def Value(self):
-        #     # GetIDsOfNames("Value") -> dispid 3 (cached)
+        #     # dispid from idlflags (dispid(3))
         #     # Invoke(3, DISPATCH_PROPERTYGET, ...) -> VARIANT
         #     # return VARIANT as Python int
+        #
+        # @Value.setter
+        # def Value(self, value):
+        #     # dispid from idlflags (dispid(3))
+        #     # Invoke(3, DISPATCH_PROPERTYPUT/PUTREF, value) -> None
 
 
 .. |comtypes| replace:: ``comtypes``
