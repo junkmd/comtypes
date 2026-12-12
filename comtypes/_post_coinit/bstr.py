@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from ctypes import WinDLL, _SimpleCData
+from ctypes import WinDLL, _SimpleCData, addressof, c_void_p
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -43,3 +43,35 @@ class BSTR(_SimpleCData):
 
 _SysFreeString.argtypes = [BSTR]
 _SysFreeString.restype = None
+
+# A second handle to the same function, taking a raw address.  Freeing a
+# BSTR that lives in a slot (an array element or a struct field) through
+# the BSTR-typed function above would require wrapping the address in a
+# BSTR instance, whose `_b_base_ is None` would make its `__del__` free
+# the string a second time.  The separate `WinDLL` load keeps this
+# function's `argtypes` from replacing the one used by `BSTR.__del__`.
+_SysFreeStringAt = WinDLL("oleaut32").SysFreeString
+_SysFreeStringAt.argtypes = [c_void_p]
+_SysFreeStringAt.restype = None
+
+
+def SysFreeString(obj: BSTR | c_void_p | int | None) -> None:
+    """Free a BSTR, given the wrapper or its raw address."""
+    if isinstance(obj, BSTR):
+        _SysFreeString(obj)
+        # Clear the slot so __del__ does not free a second time; for a
+        # view, this clears the slot it views.
+        c_void_p.from_address(addressof(obj)).value = None
+        obj._needsfree = False
+    elif isinstance(obj, c_void_p):
+        _SysFreeStringAt(obj.value)
+        obj.value = None
+    elif obj is None or isinstance(obj, int):
+        # A raw address, e.g. an array element or a struct field whose
+        # access converts to `str`.  None is a NULL BSTR, a no-op.
+        _SysFreeStringAt(obj)
+    else:
+        raise TypeError(
+            f"SysFreeString() argument must be BSTR, c_void_p, int or None, "
+            f"not {type(obj).__name__!r}"
+        )
