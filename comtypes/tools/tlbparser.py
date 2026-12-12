@@ -300,13 +300,14 @@ class Parser:
             # avoid unnecessary name conflicts.
 
         # constants
+        module_name = tinfo.GetDocumentation(-1)[0]
         for i in range(ta.cVars):
             vd = tinfo.GetVarDesc(i)
             name, var_doc = tinfo.GetDocumentation(vd.memid)[0:2]
             assert vd.varkind == typeinfo.VAR_CONST
             typ = self.make_type(vd.elemdescVar.tdesc, tinfo)
             var_value = vd._.lpvarValue[0].value
-            v = typedesc.Constant(name, typ, var_value, var_doc)
+            v = typedesc.Constant(name, typ, var_value, var_doc, module_name)
             self._register(name, v)
 
     # TKIND_INTERFACE = 3
@@ -710,7 +711,7 @@ class Parser:
         size = ta.cbSizeInstance * 8
         align = ta.cbAlignment * 8
         docs = tlib.GetDocumentation(-1)[:2]
-        typ = typedesc.External(tlib, name, size, align, docs)
+        typ = typedesc.External(tlib, name, size, align, docs, ta.typekind)
         self._register(name, typ, tlib)
         return typ
 
