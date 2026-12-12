@@ -1,5 +1,6 @@
 import datetime
 import decimal
+import gc
 import sys
 import unittest
 import unittest.mock
@@ -24,6 +25,7 @@ from ctypes import (
 from comtypes import GUID, IUnknown, hresult
 from comtypes.automation import (
     DISPPARAMS,
+    EXCEPINFO,
     VARIANT,
     VT_BLOB,
     VT_BLOB_OBJECT,
@@ -357,6 +359,49 @@ class ArrayTest(unittest.TestCase):
             v = VARIANT()
             v.value = a
             self.assertEqual(v.value, (1, 1, 1, 1))
+
+
+class ExcepInfoTestCase(unittest.TestCase):
+    def test_standalone_clear_is_idempotent(self):
+        ei = EXCEPINFO()
+        ei.bstrSource = "source"
+        ei.bstrDescription = "description"
+        ei.bstrHelpFile = "help"
+        self.assertEqual(ei.bstrSource, "source")
+        ei._clear()
+        self.assertIsNone(ei.bstrSource)
+        self.assertIsNone(ei.bstrDescription)
+        self.assertIsNone(ei.bstrHelpFile)
+        # A second clear, and destruction, must not free again.
+        ei._clear()
+        del ei
+        gc.collect()
+
+    def test_view_does_not_free(self):
+        class Outer(Structure):
+            _fields_ = [("ei", EXCEPINFO)]
+
+        outer = Outer()
+        outer.ei.bstrSource = "source"
+        view = outer.ei
+        del view
+        gc.collect()
+        # The container still owns the BSTR; the view freed nothing.
+        self.assertEqual(outer.ei.bstrSource, "source")
+        outer.ei._clear()
+        self.assertIsNone(outer.ei.bstrSource)
+
+    def test_standalone_does_not_leak(self):
+        def doit():
+            ei = EXCEPINFO()
+            ei.bstrSource = "source"
+            ei.bstrDescription = "description"
+            ei.bstrHelpFile = "help"
+
+        # A standalone EXCEPINFO owns its BSTR fields and frees them on
+        # destruction; `mallocspy` counts the BSTRs exactly.
+        bytes = find_memleak(doit, (10, 10), target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
 
 
 class UnsupportedVariantTestCase(unittest.TestCase):

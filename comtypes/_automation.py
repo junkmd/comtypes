@@ -46,6 +46,7 @@ from comtypes._memberspec import DISPATCH_METHOD as DISPATCH_METHOD
 from comtypes._memberspec import DISPATCH_PROPERTYGET as DISPATCH_PROPERTYGET
 from comtypes._memberspec import DISPATCH_PROPERTYPUT as DISPATCH_PROPERTYPUT
 from comtypes._memberspec import DISPATCH_PROPERTYPUTREF as DISPATCH_PROPERTYPUTREF
+from comtypes._post_coinit.bstr import SysFreeString
 
 if TYPE_CHECKING:
     from ctypes import _CArgObject, _CDataType
@@ -878,6 +879,27 @@ class tagEXCEPINFO(Structure):
             self.scode,
         )
         return f"<EXCEPINFO {info}>"
+
+    def _clear(self) -> None:
+        # The BSTR fields are owned by this structure: whoever filled
+        # them (typically a callee reporting an exception) transferred
+        # the obligation to free them.  Field access converts to
+        # `str`, so free through the raw slots by offset; freeing a
+        # `c_void_p` view clears the slot, making this idempotent.
+        # Deferred fill-in (`pfnDeferredFillIn`) is not invoked here; an
+        # unfilled structure simply has NULL fields.
+        for name in ("bstrSource", "bstrDescription", "bstrHelpFile"):
+            offset = getattr(type(self), name).offset
+            slot = cast(addressof(self) + offset, POINTER(c_void_p))
+            SysFreeString(slot.contents)
+
+    def __del__(self) -> None:
+        # Standalone instances own their buffer and the BSTR fields in
+        # it.  Referenced instances (struct members, array elements,
+        # pointer contents) are views into a container that owns the
+        # obligation, so they must not free anything.
+        if self._b_needsfree_:
+            self._clear()
 
 
 tagEXCEPINFO._fields_ = [
