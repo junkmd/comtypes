@@ -4,6 +4,7 @@ from ctypes import Structure, Union, byref, pointer, sizeof
 from comtypes import GUID, typeinfo
 from comtypes.client import GetModule
 from comtypes.recordinfo import SupportsRecordInfo
+from comtypes.test.find_memleak import find_memleak
 
 ComtypesCppTestSrvLib_GUID = "{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}"
 
@@ -147,3 +148,18 @@ class Test_IRecordInfo(unittest.TestCase):
         self.assertEqual(dst_rec.question, "foo")
         self.assertEqual(dst_rec.answer, 3)
         self.assertEqual(dst_rec.needs_clarification, True)
+
+    def test_GetFieldNames_does_not_leak(self):
+        ri = self._create_recordinfo()
+        names = ri.GetFieldNames()
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(isinstance(name, str) for name in names))
+
+        def doit():
+            ri.GetFieldNames()
+
+        # `GetFieldNames` returns an array of BSTRs allocated by the
+        # callee; `mallocspy` counts them exactly, so a per-call leak
+        # of the BSTRs is detected deterministically.
+        bytes = find_memleak(doit, (10, 10), target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)

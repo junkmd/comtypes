@@ -89,9 +89,13 @@ class IRecordInfo(IUnknown):
         self.__com_GetFieldNames(count, None)  # type: ignore
         array = (BSTR * count.value)()
         self.__com_GetFieldNames(count, array)  # type: ignore
-        result = array[:]
-        # XXX Should SysFreeString the array contents. How to?
-        return result
+        try:
+            return array[:]
+        finally:
+            # The callee allocated the BSTRs; the caller frees them.
+            # Assigning None to a BSTR element frees the string it held.
+            for i in range(count.value):
+                array[i] = None  # type: ignore
 
     if TYPE_CHECKING:
         # def RecordInit
