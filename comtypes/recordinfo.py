@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, final
 
 from comtypes import BSTR, COMMETHOD, GUID, HRESULT, IUnknown, _safearray
 from comtypes._automation import VARIANT
+from comtypes._post_coinit.bstr import SysFreeString
 from comtypes.typeinfo import ITypeInfo
 
 if TYPE_CHECKING:
@@ -89,9 +90,13 @@ class IRecordInfo(IUnknown):
         self.__com_GetFieldNames(count, None)  # type: ignore
         array = (BSTR * count.value)()
         self.__com_GetFieldNames(count, array)  # type: ignore
-        result = array[:]
-        # XXX Should SysFreeString the array contents. How to?
-        return result
+        try:
+            return array[:]
+        finally:
+            # The callee allocated the BSTRs; the caller frees them.
+            addresses = ctypes.cast(array, POINTER(c_void_p))
+            for i in range(count.value):
+                SysFreeString(addresses[i])
 
     if TYPE_CHECKING:
         # def RecordInit
