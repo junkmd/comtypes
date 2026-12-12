@@ -38,9 +38,8 @@ The properties follow this contract:
 * `OptionalRange` has a `start` argument defaulting to 1 and an optional `end`.
   With both bounds it behaves like `Range`; if `end` is omitted, reads extend
   through the last assigned index.  The all-slice and empty-tuple forms omit
-  `start` and therefore use its default.  The dispinterface setter also accepts
-  omitted bounds, while the dual-vtable setter currently raises `TypeError`
-  for those forms because the value argument is not bound correctly.
+  `start` and therefore use its default.  Both the dispinterface and the dual-vtable setter accept omitted
+  bounds.
 * `Stride` combines a required argument (`start`), a default-valued argument
   (`step`, default 1) and an optional argument (`end`) in one signature, so the
   order of the arguments carries meaning: `start` says where to begin, `step`
@@ -116,6 +115,65 @@ class TestNamedPropertyDescriptor(unittest.TestCase):
                 )
                 self.assertEqual(gen.to_propget_keys(get_spec)[2], expected)
                 self.assertEqual(gen.to_propput_keys(set_spec)[2], expected)
+
+    def _make_property(self, get_flags, set_flags):
+        calls = []
+
+        def fget(self, *args):
+            return args
+
+        def fset(self, *args):
+            calls.append(args)
+
+        gen = ComPropertyGenerator("Dummy")
+        gen.add(
+            _ComMemberSpec(None, "_get_Prop", (), tuple(get_flags), ("propget",), None),
+            fget,
+        )
+        gen.add(
+            _ComMemberSpec(None, "_set_Prop", (), tuple(set_flags), ("propput",), None),
+            fset,
+        )
+        return dict(gen)["Prop"], calls
+
+    def test_setter_fills_omitted_trailing_index_defaults(self):
+        # OptionalRange-like: [in,optional] start=1, [in,optional] end,
+        # [in] value.  Flags: 17=[in,optional], 1=[in], 10=[out,retval].
+        prop, calls = self._make_property(
+            [(17, "start", 1), (17, "end", "end-default"), (10, None)],
+            [(17, "start", 1), (17, "end", "end-default"), (1, "value")],
+        )
+        bound = prop.__get__(object())
+        bound[:] = (9, 8, 7)
+        bound[2] = (9, 8, 7)
+        bound[2, 4] = (9, 8, 7)
+        self.assertEqual(
+            calls,
+            [
+                (1, "end-default", (9, 8, 7)),
+                (2, "end-default", (9, 8, 7)),
+                (2, 4, (9, 8, 7)),
+            ],
+        )
+
+    def test_setter_fills_lcid_slot(self):
+        # [in] index, [in,lcid] with default 0, [in] value.
+        prop, calls = self._make_property(
+            [(1, "index"), (5, "lcid", 0), (10, None)],
+            [(1, "index"), (5, "lcid", 0), (1, "value")],
+        )
+        prop.__get__(object())[3] = 42
+        self.assertEqual(calls, [(3, 0, 42)])
+
+    def test_setter_omitting_required_index_passes_through(self):
+        # Required index: the call is left unchanged so the underlying
+        # function raises, as it does for Item[:] = value.
+        prop, calls = self._make_property(
+            [(1, "index"), (10, None)],
+            [(1, "index"), (1, "value")],
+        )
+        prop.__get__(object())[:] = 42
+        self.assertEqual(calls, [(42,)])
 
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
@@ -214,43 +272,19 @@ class TestDualNamedProperty(unittest.TestCase):
         self.assertEqual(result._.scode, hresult.DISP_E_BADINDEX)
 
     def test_optional_setitem_all_slice_replaces_map(self):
-        # The vtable setter binds the supplied pairs as the index, leaving value unset.
         self.obj.OptionalItem[1] = 10
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the all-slice setter "
-                "is fixed, self.obj.OptionalItem[:] == ((3, 30), (4, 40)) should pass"
-            ),
-        ) as cm:
-            self.obj.OptionalItem[:] = ((3, 30), (4, 40))
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+        self.obj.OptionalItem[:] = ((3, 30), (4, 40))
+        self.assertEqual(self.obj.OptionalItem[:], ((3, 30), (4, 40)))
 
     def test_optional_setitem_all_slice_empty_clears_map(self):
-        # The vtable setter binds the supplied pairs as the index, leaving value unset.
         self.obj.OptionalItem[1] = 10
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the all-slice setter "
-                "is fixed, self.obj.OptionalItem[:] == () should pass"
-            ),
-        ) as cm:
-            self.obj.OptionalItem[:] = ()
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+        self.obj.OptionalItem[:] = ()
+        self.assertEqual(self.obj.OptionalItem[:], ())
 
     def test_optional_setitem_empty_tuple_replaces_map(self):
-        # The empty-tuple form uses the same vtable call, binding pairs as the index.
         self.obj.OptionalItem[1] = 10
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the empty-tuple setter "
-                "is fixed, self.obj.OptionalItem[:] == ((3, 30), (4, 40)) should pass"
-            ),
-        ) as cm:
-            self.obj.OptionalItem[()] = ((3, 30), (4, 40))
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+        self.obj.OptionalItem[()] = ((3, 30), (4, 40))
+        self.assertEqual(self.obj.OptionalItem[:], ((3, 30), (4, 40)))
 
     def test_setitem_all_slice_with_required_index_raises_type_error(self):
         with self.assertRaises(TypeError):
@@ -318,44 +352,20 @@ class TestDualNamedProperty(unittest.TestCase):
             self.obj.OptionalRange[2, 4] = (9, 8)
         self.assertEqual(cm.exception.hresult, hresult.DISP_E_BADPARAMCOUNT)
 
-    def test_optional_range_setitem_start_only_raises_type_error(self):
-        # The vtable setter binds values as end, leaving the required value unset.
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the single-index "
-                "setter is fixed, self.obj.OptionalRange[2] = (9, 8, 7) should "
-                "write indices 2..4"
-            ),
-        ) as cm:
-            self.obj.OptionalRange[2] = (9, 8, 7)
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+    def test_optional_range_setitem_start_only_writes_to_end(self):
+        self.obj.OptionalRange[2] = (9, 8, 7)
+        self.assertEqual(self.obj.OptionalRange[2, 4], (9, 8, 7))
+        self.assertEqual(self.obj.OptionalItem[:], ((2, 9), (3, 8), (4, 7)))
 
-    def test_optional_range_setitem_all_slice_raises_type_error(self):
-        # The vtable setter binds values as start, leaving the required value unset.
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the all-slice "
-                "setter is fixed, self.obj.OptionalRange[:] = (9, 8, 7) should "
-                "write indices 1..3"
-            ),
-        ) as cm:
-            self.obj.OptionalRange[:] = (9, 8, 7)
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+    def test_optional_range_setitem_all_slice_uses_default_start(self):
+        self.obj.OptionalRange[:] = (9, 8, 7)
+        self.assertEqual(self.obj.OptionalRange[1, 3], (9, 8, 7))
+        self.assertEqual(self.obj.OptionalItem[:], ((1, 9), (2, 8), (3, 7)))
 
-    def test_optional_range_setitem_empty_tuple_raises_type_error(self):
-        # The empty-tuple form binds values as start, leaving the required value unset.
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the empty-tuple "
-                "setter is fixed, self.obj.OptionalRange[()] = (9, 8, 7) should "
-                "write indices 1..3"
-            ),
-        ) as cm:
-            self.obj.OptionalRange[()] = (9, 8, 7)
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+    def test_optional_range_setitem_empty_tuple_uses_default_start(self):
+        self.obj.OptionalRange[()] = (9, 8, 7)
+        self.assertEqual(self.obj.OptionalRange[1, 3], (9, 8, 7))
+        self.assertEqual(self.obj.OptionalItem[:], ((1, 9), (2, 8), (3, 7)))
 
     def test_stride_getitem_all_args_returns_range(self):
         self.obj.Stride[1, 2, 5] = (10, 20, 30)
@@ -406,34 +416,12 @@ class TestDualNamedProperty(unittest.TestCase):
         self.assertEqual(self.obj.OptionalItem[:], ((1, 10), (3, 20), (5, 30)))
 
     def test_stride_setitem_start_only_uses_default_step_and_end(self):
-        # The vtable setter binds the supplied values as step, leaving the
-        # required value argument unset.
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the start-only "
-                "setter is fixed, self.obj.Stride[1] = (10, 20, 30) should "
-                "write indices 1, 2, 3 and self.obj.Stride[1, 1, 3] == (10, 20, 30)"
-                "should pass"
-            ),
-        ) as cm:
-            self.obj.Stride[1] = (10, 20, 30)
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+        self.obj.Stride[1] = (10, 20, 30)
+        self.assertEqual(self.obj.Stride[1, 1, 3], (10, 20, 30))
 
     def test_stride_setitem_start_and_step_omits_end(self):
-        # The vtable setter binds the supplied values as end, leaving the
-        # required value argument unset.
-        with self.assertRaises(
-            TypeError,
-            msg=(
-                "CHARACTERIZATION: failure is expected; once the start-and-step "
-                "setter is fixed, self.obj.Stride[1, 2] = (10, 20, 30) should "
-                "write indices 1, 3, 5 and self.obj.Stride[1, 2, 5] == (10, 20, 30) "
-                "should pass"
-            ),
-        ) as cm:
-            self.obj.Stride[1, 2] = (10, 20, 30)
-        self.assertIn("required argument 'value' missing", str(cm.exception))
+        self.obj.Stride[1, 2] = (10, 20, 30)
+        self.assertEqual(self.obj.Stride[1, 2, 5], (10, 20, 30))
 
     def test_stride_setitem_wrong_length_raises_com_error(self):
         with self.assertRaises(COMError) as cm:
