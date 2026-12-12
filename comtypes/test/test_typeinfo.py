@@ -7,6 +7,7 @@ from _ctypes import COMError
 from ctypes.wintypes import MAX_PATH
 
 from comtypes import GUID, hresult, typeinfo
+from comtypes.test.find_memleak import find_memleak
 from comtypes.typeinfo import (
     GetModuleFileName,
     LoadRegTypeLib,
@@ -263,6 +264,23 @@ class Test_GetModuleFileName(unittest.TestCase):
             GetModuleFileName(hmodule, 0)
         ERROR_INSUFFICIENT_BUFFER = 122
         self.assertEqual(ce.exception.winerror, ERROR_INSUFFICIENT_BUFFER)
+
+    def test_GetNames_does_not_leak(self):
+        tlib = LoadTypeLibEx("scrrun.dll")
+        ti = tlib.GetTypeInfoOfGuid(GUID("{C7C3F5A4-88A3-11D0-ABCB-00A0C90FFFC0}"))
+        memid = ti.GetFuncDesc(0).memid
+        names = ti.GetNames(memid, 32)
+        self.assertTrue(names)
+        self.assertTrue(all(isinstance(name, str) for name in names))
+
+        def doit():
+            ti.GetNames(memid, 32)
+
+        # `GetNames` returns an array of BSTRs allocated by the callee;
+        # `mallocspy` counts them exactly, so a per-call leak of the
+        # BSTRs is detected deterministically.
+        bytes = find_memleak(doit, (10, 10), target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
 
 
 if __name__ == "__main__":
