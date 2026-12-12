@@ -859,9 +859,9 @@ class tagEXCEPINFO(Structure):
     if TYPE_CHECKING:
         wCode: int
         wReserved: int
-        bstrSource: str
-        bstrDescription: str
-        bstrHelpFile: str
+        bstrSource: str | None
+        bstrDescription: str | None
+        bstrHelpFile: str | None
         dwHelpContext: int
         pvReserved: int | None
         pfnDeferredFillIn: int | None
@@ -878,6 +878,25 @@ class tagEXCEPINFO(Structure):
             self.scode,
         )
         return f"<EXCEPINFO {info}>"
+
+    def _clear(self) -> None:
+        # The BSTR fields are owned by this structure: whoever filled
+        # them (typically a callee reporting an exception) transferred
+        # the obligation to free them.  Assigning None to a BSTR field
+        # frees the string it held and clears the slot, so this is
+        # idempotent.  Deferred fill-in (`pfnDeferredFillIn`) is not
+        # invoked here; an unfilled structure simply has NULL fields.
+        self.bstrSource = None
+        self.bstrDescription = None
+        self.bstrHelpFile = None
+
+    def __del__(self) -> None:
+        # Standalone instances own their buffer and the BSTR fields in
+        # it.  Referenced instances (struct members, array elements,
+        # pointer contents) are views into a container that owns the
+        # obligation, so they must not free anything.
+        if self._b_needsfree_:
+            self._clear()
 
 
 tagEXCEPINFO._fields_ = [
