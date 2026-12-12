@@ -45,11 +45,17 @@ class Constant:
         typ: Typedef | FundamentalType,
         value: Any,
         doc: str | None,
+        module_name: str | None = None,
     ) -> None:
         self.name = name
         self.typ = typ
         self.value = value
         self.doc = doc
+        # name of the module (TKIND_MODULE) containing the constant,
+        # if known.  Member names are scoped to their containing
+        # description in a type library, so this is needed to tell
+        # apart same-named constants from different modules.
+        self.module_name = module_name
 
 
 @final
@@ -61,6 +67,7 @@ class External:
         size: int,
         align: int,
         docs: tuple[str, str | None] | None = None,
+        typekind: int | None = None,
     ) -> None:
         # the type library containing the symbol
         self.tlib = tlib
@@ -70,6 +77,11 @@ class External:
         self.align = align
         # type lib description
         self.docs = docs
+        # TYPEKIND of the symbol in its type library, if known.
+        # Names are scoped by description kind in a type library, so
+        # this is needed to tell apart same-named external symbols
+        # of different kinds.
+        self.typekind = typekind
 
     def get_head(self) -> "External":
         # codegen might call this

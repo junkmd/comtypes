@@ -150,5 +150,25 @@ class Test_NameCollisions(unittest.TestCase):
         self.assertEqual(namespace["Shared"], 42)
 
 
+class Test_ProvenanceFields(unittest.TestCase):
+    # The parser records where a description came from: the module
+    # containing a constant and the TYPEKIND of an external symbol.
+    # The fields default to None so existing constructor calls keep
+    # working, and they do not affect the generated code yet.
+    def test_constant_module_name(self):
+        int_type = typedesc.FundamentalType("int", 32, 32)
+        constant = typedesc.Constant("Answer", int_type, 42, None)
+        self.assertIsNone(constant.module_name)
+        constant = typedesc.Constant("Answer", int_type, 42, None, "MyModule")
+        self.assertEqual(constant.module_name, "MyModule")
+
+    def test_external_typekind(self):
+        external = typedesc.External(object(), "Foo", 32, 32)
+        self.assertIsNone(external.typekind)
+        # TKIND_INTERFACE = 3
+        external = typedesc.External(object(), "Foo", 32, 32, None, 3)
+        self.assertEqual(external.typekind, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
