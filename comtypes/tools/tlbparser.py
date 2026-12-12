@@ -162,6 +162,17 @@ _IID_IDispatch = str(automation.IDispatch._iid_)
 class Parser:
     tlib: typeinfo.ITypeLib
     items: dict[str, ParsedType]
+    # Identity cache, keyed by (typelib identity, index within the
+    # typelib).  This is separate from `items`, which is the list of
+    # descriptions to generate code for: descriptions that produce no
+    # generated code (modules, ignored interfaces, the dispinterface
+    # side of a dual interface) are cached here so that they are not
+    # parsed again, without appearing in `items`.
+    _identity_cache: dict[tuple[str, int], ParsedType | None]
+
+    def __init__(self) -> None:
+        self.items = {}
+        self._identity_cache = {}
 
     def make_type(
         self, tdesc: typeinfo.TYPEDESC, tinfo: typeinfo.ITypeInfo
@@ -221,7 +232,7 @@ class Parser:
         ta = tinfo.GetTypeAttr()
         enum_name = tinfo.GetDocumentation(-1)[0]
         enum = typedesc.Enumeration(enum_name, 32, 32)
-        self._register(enum_name, enum)
+        self._register(enum_name, enum, identity=self._identity_key(tinfo))
 
         for i in range(ta.cVars):
             vd = tinfo.GetVarDesc(i)
@@ -254,7 +265,7 @@ class Parser:
         struct = typedesc.Structure(
             struct_name, align=align, size=size, recordinfo=guids
         )
-        self._register(struct_name, struct)
+        self._register(struct_name, struct, identity=self._identity_key(tinfo))
 
         for i in range(ta.cVars):
             vd = tinfo.GetVarDesc(i)
@@ -331,14 +342,14 @@ class Parser:
         # model from the type library. This avoids redundant work and
         # keeps the handling of these well-known symbols consistent.
         if iid == _IID_IUnknown:
-            self._register(itf_name, IUNKNOWN_type)
+            self._register(itf_name, IUNKNOWN_type, identity=self._identity_key(tinfo))
             return IUNKNOWN_type
         if iid == _IID_IDispatch:
-            self._register(itf_name, IDISPATCH_type)
+            self._register(itf_name, IDISPATCH_type, identity=self._identity_key(tinfo))
             return IDISPATCH_type
         idlflags = self.interface_type_flags(ta.wTypeFlags)
         itf = typedesc.ComInterface(itf_name, None, iid, idlflags, itf_doc)
-        self._register(itf_name, itf)
+        self._register(itf_name, itf, identity=self._identity_key(tinfo))
 
         if ta.cImplTypes:
             hr = tinfo.GetRefTypeOfImplType(0)
@@ -396,7 +407,7 @@ class Parser:
         idlflags = self.interface_type_flags(ta.wTypeFlags)
         doc = str(doc.split("\0")[0]) if doc is not None else doc
         itf = typedesc.DispInterface(itf_name, base, iid, idlflags, doc)
-        self._register(itf_name, itf)
+        self._register(itf_name, itf, identity=self._identity_key(tinfo))
 
         # This code can only handle pure dispinterfaces.  Dual
         # interfaces are parsed in ParseInterface().
@@ -582,7 +593,7 @@ class Parser:
         clsid = str(ta.guid)
         idlflags = self.coclass_type_flags(ta.wTypeFlags)
         coclass = typedesc.CoClass(coclass_name, clsid, idlflags, tlibattr, doc)
-        self._register(coclass_name, coclass)
+        self._register(coclass_name, coclass, identity=self._identity_key(tinfo))
 
         for i in range(ta.cImplTypes):
             hr = tinfo.GetRefTypeOfImplType(i)
@@ -599,7 +610,7 @@ class Parser:
         name = tinfo.GetDocumentation(-1)[0]
         typ = self.make_type(ta.tdescAlias, tinfo)
         alias = typedesc.Typedef(name, typ)
-        self._register(name, alias)
+        self._register(name, alias, identity=self._identity_key(tinfo))
         return alias
 
     # TKIND_UNION = 7
@@ -617,7 +628,7 @@ class Parser:
         else:
             size, align = ta.cbSizeInstance * 8, ta.cbAlignment * 8
         union = typedesc.Union(union_name, align=align, size=size)
-        self._register(union_name, union)
+        self._register(union_name, union, identity=self._identity_key(tinfo))
 
         for i in range(ta.cVars):
             vd = tinfo.GetVarDesc(i)
@@ -638,45 +649,87 @@ class Parser:
         # The string doesn't have any meaning outside this instance.
         return str(tlib.GetLibAttr())
 
+    def _identity_key(self, tinfo: typeinfo.ITypeInfo) -> tuple[str, int] | None:
+        # The identity of a type description is its containing type
+        # library plus its index within that library.  Names alone do
+        # not identify a description: member names are scoped to their
+        # containing description, and another library may define a
+        # description with the same name.  `TLIBATTR.__repr__` does not
+        # include `syskind`, so add it explicitly; libraries differing
+        # only in syskind would otherwise share an identity.
+        try:
+            tlib, index = tinfo.GetContainingTypeLib()
+        except COMError:
+            # A typeinfo that does not belong to a type library has no
+            # identity to cache by.  Callers fall back to the previous
+            # name-based lookup for such descriptions.
+            return None
+        if index < 0:
+            return None
+        la = tlib.GetLibAttr()
+        return (f"{str(la)}, syskind={la.syskind}", index)
+
     def _register(
         self,
         name: str | None,
         value: ParsedType,
         tlib: typeinfo.ITypeLib | None = None,
-    ) -> None:
+        identity: tuple[str, int] | None = None,
+    ) -> ParsedType:
         modname = self._typelib_module(tlib)
         fullname = f"{modname}.{name}"
         if fullname in self.items:
             # XXX Can we really allow this? It happens, at least.
             if isinstance(value, typedesc.External):
-                return
-            # BUG: We try to register an item that's already registered.
-            raise ValueError(f"Bug: Multiple registered name '{name}': {value!r}")
-        self.items[fullname] = value
+                value = self.items[fullname]
+            else:
+                # BUG: We try to register an item that's already registered.
+                raise ValueError(f"Bug: Multiple registered name '{name}': {value!r}")
+        else:
+            self.items[fullname] = value
+        if identity is not None:
+            # Registration happens before members are traversed, so
+            # recursive references find the description under
+            # construction in the identity cache.
+            self._identity_cache[identity] = value
+        return value
 
     def parse_typeinfo(self, tinfo: typeinfo.ITypeInfo) -> ParsedType | None:
-        name = tinfo.GetDocumentation(-1)[0]
-        modname = self._typelib_module()
-        try:
-            return self.items[f"{modname}.{name}"]
-        except KeyError:
-            pass
-
-        tlib = tinfo.GetContainingTypeLib()[0]
-        if tlib != self.tlib:
-            return self._parse_External(name, tlib, tinfo)
+        # Look the description up by identity, not by name.  Looking
+        # up by name in this library first would resolve a reference
+        # to another library's description to a same-named local
+        # description (or module constant) whenever one exists.
+        identity = self._identity_key(tinfo)
+        if identity is not None:
+            try:
+                return self._identity_cache[identity]
+            except KeyError:
+                pass
+            tlib = tinfo.GetContainingTypeLib()[0]
+            if tlib != self.tlib:
+                name = tinfo.GetDocumentation(-1)[0]
+                return self._parse_External(name, tlib, tinfo, identity)
+        else:
+            # No containing type library: fall back to the previous
+            # name-based lookup, and treat the description as local.
+            name = tinfo.GetDocumentation(-1)[0]
+            modname = self._typelib_module()
+            try:
+                return self.items[f"{modname}.{name}"]
+            except KeyError:
+                pass
 
         ta = tinfo.GetTypeAttr()
         tkind = ta.typekind
 
         if tkind == typeinfo.TKIND_ENUM:  # 0
-            return self.ParseEnum(tinfo, ta)
+            result = self.ParseEnum(tinfo, ta)
         elif tkind == typeinfo.TKIND_RECORD:  # 1
-            return self.ParseRecord(tinfo, ta)
+            result = self.ParseRecord(tinfo, ta)
         elif tkind == typeinfo.TKIND_MODULE:  # 2
-            return self.ParseModule(tinfo, ta)
+            result = self.ParseModule(tinfo, ta)
         elif tkind == typeinfo.TKIND_INTERFACE:  # 3
-            return self.ParseInterface(tinfo, ta)
+            result = self.ParseInterface(tinfo, ta)
         elif tkind == typeinfo.TKIND_DISPATCH:  # 4
             try:
                 # GetRefTypeOfImplType(-1) returns the custom portion
@@ -685,35 +738,50 @@ class Parser:
                 href = tinfo.GetRefTypeOfImplType(-1)
             except COMError:
                 # no dual interface
-                return self.ParseDispatch(tinfo, ta)
-            return self._parse_DualInterface(tinfo.GetRefTypeInfo(href))
+                result = self.ParseDispatch(tinfo, ta)
+            else:
+                result = self._parse_DualInterface(tinfo.GetRefTypeInfo(href))
         elif tkind == typeinfo.TKIND_COCLASS:  # 5
-            return self.ParseCoClass(tinfo, ta)
+            result = self.ParseCoClass(tinfo, ta)
         elif tkind == typeinfo.TKIND_ALIAS:  # 6
-            return self.ParseAlias(tinfo, ta)
+            result = self.ParseAlias(tinfo, ta)
         elif tkind == typeinfo.TKIND_UNION:  # 7
-            return self.ParseUnion(tinfo, ta)
+            result = self.ParseUnion(tinfo, ta)
         else:
             print("NYI", tkind)
             # raise "NYI", tkind
+            result = None
+
+        if identity is not None and identity not in self._identity_cache:
+            # Descriptions that register themselves are already cached
+            # (before their members are traversed).  Cache the rest --
+            # modules, ignored interfaces, and the dispinterface side
+            # of a dual interface, which resolves to its custom
+            # portion -- so that they are not parsed again.  They do
+            # not appear in `items`.
+            self._identity_cache[identity] = result
+        return result
 
     def _parse_DualInterface(
         self, tinfo: typeinfo.ITypeInfo
     ) -> typedesc.ComInterface | None:
         ta = tinfo.GetTypeAttr()
         assert ta.typekind == typeinfo.TKIND_INTERFACE
-        return self.ParseInterface(tinfo, ta)
+        return self.parse_typeinfo(tinfo)
 
     def _parse_External(
-        self, name: str, tlib: typeinfo.ITypeLib, tinfo: typeinfo.ITypeInfo
+        self,
+        name: str,
+        tlib: typeinfo.ITypeLib,
+        tinfo: typeinfo.ITypeInfo,
+        identity: tuple[str, int] | None = None,
     ) -> typedesc.External:
         ta = tinfo.GetTypeAttr()
         size = ta.cbSizeInstance * 8
         align = ta.cbAlignment * 8
         docs = tlib.GetDocumentation(-1)[:2]
         typ = typedesc.External(tlib, name, size, align, docs, ta.typekind)
-        self._register(name, typ, tlib)
-        return typ
+        return self._register(name, typ, tlib, identity=identity)  # type: ignore[return-value]
 
     def parse_LibraryDescription(self):
         la = self.tlib.GetLibAttr()
@@ -738,15 +806,15 @@ class TlbFileParser(Parser):
     "Parses a type library from a file"
 
     def __init__(self, path):
+        super().__init__()
         # XXX DOESN'T LOOK CORRECT: We should NOT register the typelib.
         self.tlib = typeinfo.LoadTypeLibEx(path)  # , regkind=typeinfo.REGKIND_REGISTER)
-        self.items = {}
 
 
 class TypeLibParser(Parser):
     def __init__(self, tlib):
+        super().__init__()
         self.tlib = tlib
-        self.items = {}
 
 
 ################################################################
