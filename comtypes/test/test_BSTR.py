@@ -1,8 +1,9 @@
 import unittest
-from ctypes import WinDLL
+from ctypes import WinDLL, c_void_p, c_wchar_p
 from ctypes.wintypes import UINT
 
 from comtypes import BSTR
+from comtypes._post_coinit.bstr import SysFreeString
 from comtypes.test.find_memleak import find_memleak
 
 
@@ -43,6 +44,33 @@ class Test(unittest.TestCase):
             SysStringLen(BSTR("abc def"))
 
         self.check_leaks(doit)
+
+    def test_SysFreeString_bstr(self):
+        b = BSTR("abcdef")
+        SysFreeString(b)
+        # The slot is cleared, so __del__ does not free a second time.
+        self.assertIsNone(b.value)
+
+        def doit():
+            SysFreeString(BSTR("abcdef" * 100))
+
+        self.check_leaks(doit)
+
+    def test_SysFreeString_address(self):
+        SysAllocString = WinDLL("oleaut32").SysAllocString
+        SysAllocString.argtypes = [c_wchar_p]
+        SysAllocString.restype = c_void_p
+
+        def doit():
+            SysFreeString(SysAllocString("abcdef" * 100))
+            SysFreeString(c_void_p(SysAllocString("abcdef" * 100)))
+
+        self.check_leaks(doit)
+
+    def test_SysFreeString_none_and_type_error(self):
+        SysFreeString(None)
+        with self.assertRaises(TypeError):
+            SysFreeString("abcdef")  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":
