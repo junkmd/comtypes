@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
-from comtypes import CLSCTX_LOCAL_SERVER, IUnknown, _safearray
+from comtypes import CLSCTX_LOCAL_SERVER, IUnknown
 from comtypes.client import CreateObject, GetModule
 from comtypes.hresult import DISP_E_EXCEPTION, DISP_E_TYPEMISMATCH, E_INVALIDARG
 from comtypes.safearray import _midlSAFEARRAY
@@ -95,7 +95,6 @@ class _BstrRecordScenariosMixin(_TCBase):
             _create_record(id=400, seq=0, text="RecSafeArray-400-0", checksum=40708),
         ]
         lp = _get_bstr_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         result = ifc.FirstBstrRecord(lp)
         self.assertEqual(result.id, 400)
@@ -132,7 +131,6 @@ class _BstrRecordScenariosMixin(_TCBase):
             _create_record(id=403, seq=2, text="RecSafeArray-403-2", checksum=41028),
         ]
         lp = _get_bstr_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         result = ifc.FirstBstrRecord(lp)
         self.assertEqual(result.id, 401)
@@ -253,7 +251,6 @@ class TestVtableBstrRecordSafeArray(_BstrRecordScenariosMixin, unittest.TestCase
         ifc = _create_server(self.interface)
         records = []
         lp = _get_bstr_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         with self.assertRaises(COMError) as cm:
             ifc.FirstBstrRecord(lp)
@@ -377,7 +374,6 @@ class TestDispatchBstrRecordSafeArray(_BstrRecordScenariosMixin, unittest.TestCa
         ifc = _create_server(self.interface)
         records = []
         lp = _get_bstr_record_sa_type().create(records)
-        self.addCleanup(_safearray.SafeArrayDestroy, lp)
 
         with self.assertRaises(COMError) as cm:
             ifc.FirstBstrRecord(lp)

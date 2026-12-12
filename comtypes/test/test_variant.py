@@ -360,6 +360,23 @@ class ArrayTest(unittest.TestCase):
             v.value = a
             self.assertEqual(v.value, (1, 1, 1, 1))
 
+    def test_safearray_transfer_does_not_double_destroy(self):
+        # Assigning a list transfers the created SAFEARRAY into the
+        # VARIANT; destroying the creating wrapper must not destroy
+        # the array the VARIANT now owns.
+        v = VARIANT([1, 2, 3])
+        self.assertEqual(v.value, (1, 2, 3))
+        v.value = [4, 5]
+        self.assertEqual(v.value, (4, 5))
+        del v
+        gc.collect()
+
+        def doit():
+            VARIANT([1, 2, 3])
+
+        bytes = find_memleak(doit, (10, 10), target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
+
 
 class ExcepInfoTestCase(unittest.TestCase):
     def test_standalone_clear_is_idempotent(self):
