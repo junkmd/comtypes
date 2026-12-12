@@ -13,6 +13,7 @@ from ctypes import (
     _Pointer,
     addressof,
     byref,
+    c_bool,
     c_byte,
     c_char,
     c_double,
@@ -541,36 +542,39 @@ class tagVARIANT(Structure):
             self.vt = VT_DISPATCH
         elif isinstance(value, VARIANT):
             _VariantCopy(self, value)
+        elif isinstance(value, c_bool):
+            self._.VT_BOOL = value.value
+            self.vt = VT_BOOL
         elif isinstance(value, c_ubyte):
-            self._.VT_UI1 = value
+            self._.VT_UI1 = value.value
             self.vt = VT_UI1
         elif isinstance(value, c_char):
             self._.VT_UI1 = ord(value.value)
             self.vt = VT_UI1
         elif isinstance(value, c_byte):
-            self._.VT_I1 = value
+            self._.VT_I1 = value.value
             self.vt = VT_I1
         elif isinstance(value, c_ushort):
-            self._.VT_UI2 = value
+            self._.VT_UI2 = value.value
             self.vt = VT_UI2
         elif isinstance(value, c_short):
-            self._.VT_I2 = value
+            self._.VT_I2 = value.value
             self.vt = VT_I2
-        elif isinstance(value, c_uint):
+        elif isinstance(value, (c_uint, c_ulong)):
+            self._.VT_UI4 = value.value
             self.vt = VT_UI4
-            self._.VT_UI4 = value
-        elif isinstance(value, c_int):
+        elif isinstance(value, (c_int, c_long)):
+            self._.VT_I4 = value.value
             self.vt = VT_I4
-            self._.VT_I4 = value
         elif isinstance(value, c_float):
+            self._.VT_R4 = value.value
             self.vt = VT_R4
-            self._.VT_R4 = value
         elif isinstance(value, c_int64):
+            self._.VT_I8 = value.value
             self.vt = VT_I8
-            self._.VT_I8 = value
         elif isinstance(value, c_uint64):
+            self._.VT_UI8 = value.value
             self.vt = VT_UI8
-            self._.VT_UI8 = value
         elif isinstance(value, _CArgObject):
             ref = value._obj
             self._.c_void_p = addressof(ref)

@@ -3,6 +3,9 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
+* Preserve explicitly specified NumPy dtypes as ``VARIANT`` element types
+  when creating a ``VT_VARIANT`` ``SAFEARRAY`` from an ``ndarray``.
+  By @junkmd.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.

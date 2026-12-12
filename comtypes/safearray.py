@@ -257,9 +257,17 @@ def _make_safearray_type(itemtype):
                 SafeArrayCreateEx, cls._vartype_, value.ndim, rgsa, extra
             ) as (self, ptr):
                 if fill_variants:
+                    # Wrap elements in the ctypes type for the explicitly
+                    # specified dtype, so VARIANT._set_value selects the
+                    # corresponding VARTYPE instead of promoting the Python
+                    # type returned by .item().  Dtypes without a ctypes type
+                    # (object, unicode, float16, ...) fall back to inference.
+                    ctype = comtypes.npsupport.typecodes.get(value.dtype.str)
                     # SAFEARRAY data is stored in column-major (Fortran) order.
                     for index, item in enumerate(value.ravel(order="F")):
-                        if isinstance(item, comtypes.npsupport.numpy.generic):
+                        if ctype is not None:
+                            item = ctype(item)
+                        elif isinstance(item, comtypes.npsupport.numpy.generic):
                             item = item.item()
                         ptr[index] = item
                 else:
