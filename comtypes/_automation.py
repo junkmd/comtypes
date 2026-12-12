@@ -931,10 +931,15 @@ class tagDISPPARAMS(Structure):
         ("cNamedArgs", UINT),
     ]
 
-    def __del__(self):
-        if self._b_needsfree_:
+    def _clear(self) -> None:
+        if self.rgvarg:
             for i in range(self.cArgs):
                 self.rgvarg[i].value = None
+        self.cArgs = 0
+
+    def __del__(self):
+        if self._b_needsfree_:
+            self._clear()
 
 
 DISPPARAMS = tagDISPPARAMS
