@@ -59,6 +59,7 @@ import unittest
 from _ctypes import COMError
 
 from comtypes import CLSCTX_LOCAL_SERVER, hresult
+from comtypes._memberspec import ComPropertyGenerator, _ComMemberSpec, named_property
 from comtypes.client import CreateObject, GetModule
 
 ComtypesCppTestSrvLib_GUID = "{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}"
@@ -71,6 +72,17 @@ try:
 except (ImportError, OSError):
     # Server type library not registered; tests depending on it will be skipped.
     IMPORT_FAILED = True
+
+
+class TestNamedPropertyDescriptor(unittest.TestCase):
+    """Server-free tests for the descriptor and the property generators."""
+
+    def test_direct_assignment_raises_attribute_error(self):
+        class Dummy:
+            Prop = named_property("Dummy.Prop", fget=lambda self, index: index)
+
+        with self.assertRaises(AttributeError):
+            Dummy().Prop = 42
 
 
 @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
