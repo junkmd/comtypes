@@ -146,6 +146,15 @@ def _make_safearray_type(itemtype):
                 else:
                     for index, item in enumerate(value):
                         ptr[index] = item
+            # The returned array owns itself, as in `create_rectangular`:
+            # destroy it when the wrapper is garbage collected.  Set
+            # this only after filling succeeded; `_create_locked`
+            # destroys the array on failure, and setting the flag
+            # earlier would destroy it a second time in `__del__`.
+            # Code that transfers the array into another owner (a
+            # VARIANT, an out-parameter slot) must reset `_needsfree`
+            # to `False` after the transfer.
+            self._needsfree = True
             return self
 
         @classmethod
@@ -265,13 +274,14 @@ def _make_safearray_type(itemtype):
                 else:
                     nbytes = nitems * sizeof(cls._itemtype_)
                     memmove(ptr, value.ctypes.data, nbytes)
+            # Owning wrapper, as in `create`; see the note there.
+            self._needsfree = True
             return self
 
         @classmethod
         def from_param(cls, value):
             if not isinstance(value, cls):
                 value = cls.create(value, extra)
-                value._needsfree = True
             return value
 
         def __getitem__(self, index):
@@ -540,11 +550,19 @@ def _make_safearray_type(itemtype):
             return byref(cls._type_.create(value, extra))
 
         def __setitem__(self, index, value):
-            # create an LP_SAFEARRAY_... instance
+            # Create the replacement first, so a failure leaves the
+            # current contents untouched.
             pa = self._type_.create(value, extra)
-            # XXX Must we destroy the currently contained data?
-            # fill it into self
+            # The slot owns its current contents (for `[in, out]`, the
+            # array the caller passed in); replacing them without
+            # destroying them would leak the old array.
+            old = super(POINTER(POINTER(sa_type)), self).__getitem__(index)
+            if old:
+                _safearray.SafeArrayDestroy(old)
+            # Fill the new array into the slot and transfer ownership
+            # to it: the creating wrapper must not destroy it.
             super(POINTER(POINTER(sa_type)), self).__setitem__(index, pa)
+            pa._needsfree = False
 
     return sa_type
 

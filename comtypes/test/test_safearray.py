@@ -31,6 +31,7 @@ from comtypes.safearray import (
     safearray_as_ndarray,
 )
 from comtypes.test.find_memleak import find_memleak
+from comtypes.typeinfo import CreateTypeLib
 
 
 def get_array(sa):
@@ -249,6 +250,50 @@ class SafeArrayTestCase(unittest.TestCase):
 
         del sa
         self.assertEqual((a, b), (com_refcnt(plib), com_refcnt(punk)))
+
+    def test_create_returns_owning_wrapper(self):
+        punk = CreateTypeLib("spam").QueryInterface(IUnknown)
+        initial = com_refcnt(punk)
+        sa = _midlSAFEARRAY(POINTER(IUnknown)).create([punk, punk])
+        self.assertEqual(initial + 2, com_refcnt(punk))
+        del sa
+        self.assertEqual(initial, com_refcnt(punk))
+
+        def doit():
+            _midlSAFEARRAY(c_long).create([1, 2, 3])
+
+        # `create()` returns an owning wrapper; discarding it destroys
+        # the array. `mallocspy` counts the SAFEARRAY allocation
+        # exactly, so a per-call leak is detected deterministically.
+        bytes = find_memleak(doit, (10, 10), target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
+
+    def test_slot_assignment_destroys_old_and_transfers_new(self):
+        sa_type = _midlSAFEARRAY(c_long)
+        slot = POINTER(sa_type)(sa_type())
+        slot[0] = [1, 2]
+        self.assertEqual(slot[0][0], (1, 2))
+        # Replacing the contents destroys the old array; the new one
+        # is owned by the slot and survives its creating wrapper.
+        slot[0] = [3, 4, 5]
+        self.assertEqual(slot[0][0], (3, 4, 5))
+        SafeArrayDestroy(slot[0])
+
+        # The old array is destroyed, not leaked: replacing a
+        # one-element array of interface pointers with a two-element
+        # one adds exactly one reference. (`find_memleak` cannot be
+        # used here: the slot still holds an array allocated during
+        # the measurement, which prevents revoking the malloc spy.)
+        punk = CreateTypeLib("spam").QueryInterface(IUnknown)
+        initial = com_refcnt(punk)
+        unk_type = _midlSAFEARRAY(POINTER(IUnknown))
+        unk_slot = POINTER(unk_type)(unk_type())
+        unk_slot[0] = [punk]
+        self.assertEqual(initial + 1, com_refcnt(punk))
+        unk_slot[0] = [punk, punk]
+        self.assertEqual(initial + 2, com_refcnt(punk))
+        SafeArrayDestroy(unk_slot[0])
+        self.assertEqual(initial, com_refcnt(punk))
 
 
 class CreateRgsaboundTestCase(unittest.TestCase):
