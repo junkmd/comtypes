@@ -3,7 +3,7 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
-* Fix ownerless leaks: free the BSTR array from ``ITypeInfo.GetNames``. Add ``SysFreeString`` to ``comtypes._post_coinit.bstr`` for raw-layer callers holding a BSTR as a bare address. By @junkmd.
+* Fix ownerless leaks: free the BSTR arrays from ``ITypeInfo.GetNames`` and ``IRecordInfo.GetFieldNames``. Add ``SysFreeString`` to ``comtypes._post_coinit.bstr`` for raw-layer callers holding a BSTR as a bare address. By @junkmd.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.
