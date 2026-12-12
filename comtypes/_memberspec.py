@@ -458,9 +458,68 @@ def _count_property_args(paramflags: Sequence["hints.ParamFlagType"]) -> int:
     return sum(1 for f in paramflags if _is_property_arg(f[0]))
 
 
+class _SetterSlot(NamedTuple):
+    """A positional parameter before a property setter's value parameter."""
+
+    is_index: bool
+    """Whether the parameter is supplied as a property index.
+
+    Parameters that are not indices (such as lcid) are always filled
+    with their default.
+    """
+
+    default: Any
+    """The value used when the parameter is omitted.
+
+    `_NOTHING` marks a required parameter.
+    """
+
+
+_SetterSlots = tuple[_SetterSlot, ...]
+
+
+def _make_property_setter(
+    func: Callable[..., Any], slots: _SetterSlots | None
+) -> Callable[..., Any]:
+    """Fill omitted trailing index arguments of a property setter.
+
+    A setter call supplies the index arguments followed by the value.
+    When trailing index arguments with defaults are omitted (the
+    `obj.Prop[:] = value` form omits all of them), positional binding
+    would put the value into the first omitted index slot and leave
+    the value parameter unset, unlike the getter where ctypes fills
+    the omitted arguments from their defaults.  Insert the defaults
+    before the value so both paths behave the same.  Calls that omit
+    a required index argument, or supply too many arguments, are
+    passed through unchanged so the underlying function raises.
+    """
+    if not slots:
+        return func
+    index_count = sum(1 for slot in slots if slot.is_index)
+
+    def setter(self: Any, *args: Any) -> Any:
+        if not args or len(args) - 1 > index_count:
+            return func(self, *args)
+        supplied = args[:-1]
+        built: list[Any] = []
+        consumed = 0
+        for slot in slots:
+            if slot.is_index and consumed < len(supplied):
+                built.append(supplied[consumed])
+                consumed += 1
+            elif slot.default is _NOTHING:
+                return func(self, *args)
+            else:
+                built.append(slot.default)
+        return func(self, *built, args[-1])
+
+    return setter
+
+
 class PropertyMapping:
     def __init__(self):
-        self._data: dict[tuple[str, _DocType, int], list[_PropFunc]] = {}
+        # (name, doc, nargs) -> [fget, (propput, slots), (propputref, slots)]
+        self._data: dict[tuple[str, _DocType, int], list[Any]] = {}
 
     def add_propget(
         self, name: str, doc: _DocType, nargs: int, func: Callable[..., Any]
@@ -468,33 +527,51 @@ class PropertyMapping:
         self._data.setdefault((name, doc, nargs), [None, None, None])[0] = func
 
     def add_propput(
-        self, name: str, doc: _DocType, nargs: int, func: Callable[..., Any]
+        self,
+        name: str,
+        doc: _DocType,
+        nargs: int,
+        func: Callable[..., Any],
+        slots: _SetterSlots | None = None,
     ) -> None:
-        self._data.setdefault((name, doc, nargs), [None, None, None])[1] = func
+        self._data.setdefault((name, doc, nargs), [None, None, None])[1] = (
+            func,
+            slots,
+        )
 
     def add_propputref(
-        self, name: str, doc: _DocType, nargs: int, func: Callable[..., Any]
+        self,
+        name: str,
+        doc: _DocType,
+        nargs: int,
+        func: Callable[..., Any],
+        slots: _SetterSlots | None = None,
     ) -> None:
-        self._data.setdefault((name, doc, nargs), [None, None, None])[2] = func
+        self._data.setdefault((name, doc, nargs), [None, None, None])[2] = (
+            func,
+            slots,
+        )
 
     def __iter__(self) -> Iterator[tuple[str, _DocType, int, _PropFunc, _PropFunc]]:
         for (name, doc, nargs), (fget, propput, propputref) in self._data.items():
-            if propput is not None and propputref is not None:
+            put = _make_property_setter(*propput) if propput is not None else None
+            putref = (
+                _make_property_setter(*propputref) if propputref is not None else None
+            )
+            if put is not None and putref is not None:
                 # Create a setter method that examines the argument type
                 # and calls 'propputref' if it is an Object (in the VB
                 # sense), or call 'propput' otherwise.
-                put, putref = propput, propputref
-
-                def put_or_putref(self, *args):
+                def put_or_putref(self, *args, _put=put, _putref=putref):
                     if comtypes._is_object(args[-1]):
-                        return putref(self, *args)
-                    return put(self, *args)
+                        return _putref(self, *args)
+                    return _put(self, *args)
 
                 fset = put_or_putref
-            elif propputref is not None:
-                fset = propputref
+            elif putref is not None:
+                fset = putref
             else:
-                fset = propput
+                fset = put
             yield (name, doc, nargs, fget, fset)
 
 
@@ -510,10 +587,10 @@ class PropertyGenerator:
             self._mapping.add_propget(name, doc, nargs, func)
         elif "propput" in m.idlflags:
             name, doc, nargs = self.to_propput_keys(m)
-            self._mapping.add_propput(name, doc, nargs, func)
+            self._mapping.add_propput(name, doc, nargs, func, self._setter_slots(m))
         elif "propputref" in m.idlflags:
             name, doc, nargs = self.to_propputref_keys(m)
-            self._mapping.add_propputref(name, doc, nargs, func)
+            self._mapping.add_propputref(name, doc, nargs, func, self._setter_slots(m))
         else:
             raise TypeError("no propflag found in idlflags")
 
@@ -539,6 +616,11 @@ class PropertyGenerator:
     def to_propputref_keys(self, m: _MemberSpec) -> tuple[str, _DocType, int]:
         raise NotImplementedError
 
+    def _setter_slots(self, m: _MemberSpec) -> _SetterSlots | None:
+        # The dispinterface path passes the supplied indices and the
+        # value to Invoke, which binds them correctly as they are.
+        return None
+
 
 class ComPropertyGenerator(PropertyGenerator):
     # XXX Hm.  What, when paramflags is None?
@@ -561,6 +643,22 @@ class ComPropertyGenerator(PropertyGenerator):
         assert m.paramflags is not None
         nargs = _count_property_args(m.paramflags) - 1
         return m.name[len("_setref_") :], m.doc, nargs
+
+    def _setter_slots(self, m: _ComMemberSpec) -> _SetterSlots:
+        assert m.paramflags is not None
+        # The value parameter is the last property argument; every
+        # positional parameter before it becomes a slot.  Out-only
+        # parameters are not positional and are skipped.
+        value_index = max(
+            i for i, f in enumerate(m.paramflags) if _is_property_arg(f[0])
+        )
+        slots = []
+        for f in m.paramflags[:value_index]:
+            if f[0] & PARAMFLAG_FOUT and not f[0] & PARAMFLAG_FIN:
+                continue
+            default = f[2] if len(f) > 2 else _NOTHING
+            slots.append(_SetterSlot(_is_property_arg(f[0]), default))
+        return tuple(slots)
 
 
 class DispPropertyGenerator(PropertyGenerator):

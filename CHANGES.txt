@@ -3,6 +3,7 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
+* Fix parameterized property assignment: direct assignment raises ``AttributeError`` as intended, ``[in,out]`` property arguments are counted, and dual-vtable setters accept omitted optional index arguments (``obj.Prop[:] = value``) like the dispinterface path. By @junkmd.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.
