@@ -52,6 +52,7 @@ from comtypes._automation import (
     VARIANTARG,
     VARTYPE,
 )
+from comtypes._post_coinit.bstr import SysFreeString
 # isort: on
 
 if TYPE_CHECKING:
@@ -390,7 +391,13 @@ class ITypeInfo(IUnknown):
         names = (BSTR * count)()
         cnames = ctypes.c_uint()
         self.__com_GetNames(memid, names, count, byref(cnames))  # type: ignore
-        return names[: cnames.value]
+        try:
+            return names[: cnames.value]
+        finally:
+            # The callee allocated the BSTRs; the caller frees them.
+            addresses = ctypes.cast(names, POINTER(c_void_p))
+            for i in range(cnames.value):
+                SysFreeString(addresses[i])
 
     def GetIDsOfNames(self, *names: str) -> list[int]:
         """Maps function and argument names to identifiers"""
