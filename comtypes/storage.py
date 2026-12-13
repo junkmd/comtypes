@@ -2,7 +2,8 @@ from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_ushort, c_wc
 from ctypes.wintypes import _FILETIME
 from typing import TYPE_CHECKING
 
-from comtypes import COMMETHOD, GUID, IUnknown
+from comtypes import COMMETHOD, GUID, IUnknown, instancemethod
+from comtypes._memberspec import create_com_method_callers
 from comtypes.stream import IStream, tagSTATSTG
 
 if TYPE_CHECKING:
@@ -41,9 +42,26 @@ class IEnumSTATSTG(IUnknown):
         def Clone(self) -> "IEnumSTATSTG": ...
 
 
+IID_IStorage = GUID("{0000000B-0000-0000-C000-000000000046}")
+_, _OpenStreamHighLevelCaller = create_com_method_callers(
+    4,  # vtable index
+    COMMETHOD(
+        [],
+        HRESULT,
+        "OpenStream",
+        (["in"], WSTRING, "pwcsName"),
+        (["in"], POINTER(c_ubyte), "reserved1"),
+        (["in"], c_ulong, "grfMode"),
+        (["in"], c_ulong, "reserved2"),
+        (["out"], POINTER(POINTER(IStream)), "ppstm"),
+    ),
+    IID_IStorage,
+)
+
+
 class IStorage(IUnknown):
     _case_insensitive_ = True
-    _iid_ = GUID("{0000000B-0000-0000-C000-000000000046}")
+    _iid_ = IID_IStorage
     _idlflags_ = []
 
     if TYPE_CHECKING:  # commembers
@@ -117,6 +135,8 @@ class IStorage(IUnknown):
             self, grfStateBits: hints.Incomplete, grfMask: hints.Incomplete
         ) -> hints.Hresult: ...
         def Stat(self, grfStatFlag: hints.Incomplete) -> hints.Incomplete: ...
+    else:
+        OpenStream = instancemethod(_OpenStreamHighLevelCaller, None, None)
 
 
 IEnumSTATSTG._methods_ = [

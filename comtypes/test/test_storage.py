@@ -35,6 +35,7 @@ STREAM_SEEK_SET = 0
 STG_E_PATHNOTFOUND = -2147287038
 STG_E_INVALIDFLAG = -2147286785
 STG_E_ACCESSDENIED = -2147287035  # 0x80030005
+STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
 
 _ole32 = OleDLL("ole32")
 
@@ -92,14 +93,25 @@ class Test_CreateStream(unittest.TestCase):
         # `DidAlloc` checks are skipped to avoid using a dangling pointer.
 
 
-# TODO: Auto-generated methods based on type info are remote-side and hard
-#       to call from the client.
-#       If a proper invocation method or workaround is found, testing
-#       becomes possible.
-#       See: https://github.com/enthought/comtypes/issues/607
-# class Test_RemoteOpenStream(unittest.TestCase):
-#     def test_RemoteOpenStream(self):
-#         pass
+class Test_OpenStream(unittest.TestCase):
+    def test_OpenStream(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        created_stream = storage.CreateStream("example", RW_EXCLUSIVE_CREATE, 0, 0)
+        test_data = "Some data".encode("utf-8")
+        pv = (c_ubyte * len(test_data)).from_buffer(bytearray(test_data))
+        created_stream.RemoteWrite(pv, len(test_data))
+        created_stream.Commit(STGC_DEFAULT)
+        del created_stream
+        with self.assertRaises(COMError) as cm:
+            storage.RemoteOpenStream(
+                "example", 0, None, STGM_READ | STGM_SHARE_EXCLUSIVE, 0
+            )
+        self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
+        opened_stream = storage.OpenStream(
+            "example", None, STGM_READ | STGM_SHARE_EXCLUSIVE, 0
+        )
+        read_buffer, data_read = opened_stream.RemoteRead(1024)
+        self.assertEqual(bytearray(read_buffer)[0:data_read], test_data)
 
 
 class Test_CreateStorage(unittest.TestCase):
