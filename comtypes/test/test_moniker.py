@@ -645,12 +645,9 @@ class Test_RemoteBindToObject(unittest.TestCase):
             )
 
 
-# Characterization of the generated definitions, recorded before the
-# static moniker/ROT definitions were introduced. The tests above run
-# against the static `comtypes.monikers` definitions; the ones below
-# pin the generated `MSVidCtlLib` definitions and the moniker
-# implementations behind them, so the static definitions and the
-# later known-symbol registration can be checked against them.
+# Post-registration facts: the generated module now carries the
+# static classes (known symbols), so these tests pin what changed
+# and what did not, plus the moniker implementations behind them.
 
 
 class Test_Enum_RemoteNext_Characterization(unittest.TestCase):
@@ -866,21 +863,20 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
             _GenIEnumString._iid_, GUID("{00000101-0000-0000-C000-000000000046}")
         )
 
-    def test_no_iteration_protocol_on_enumerators(self):
-        # No `__iter__`/`__next__`/`__getitem__` is generated for
-        # `RemoteNext` enumerators; adding iteration is part of the
-        # static definitions, not current generated behavior.
-        for interface in (_GenIEnumMoniker, _GenIEnumString):
-            with self.subTest(interface=interface.__name__):
-                self.assertNotIn("__iter__", vars(interface))
-                self.assertNotIn("__next__", vars(interface))
-                self.assertNotIn("__getitem__", vars(interface))
+    def test_iteration_protocol_on_enumerators(self):
+        # Registration brings the static iteration protocol to the
+        # generated module's `IEnumMoniker`; `IEnumString` still has
+        # none (see `comtypes.monikers`).
+        self.assertIs(_GenIEnumMoniker, IEnumMoniker)
+        for name in ("__iter__", "__next__", "__getitem__"):
+            with self.subTest(name=name):
+                self.assertIn(name, vars(_GenIEnumMoniker))
+                self.assertNotIn(name, vars(_GenIEnumString))
 
     def test_case_insensitive(self):
-        # Generated interfaces accept case-insensitive method access;
-        # static definitions default to `False`, so this difference
-        # must be resolved or announced before known-symbol
-        # registration replaces the generated classes.
+        # Registration replaces the generated `True` with the static
+        # `False`: exact casing is required, as for other
+        # hand-written interfaces.
         for interface in (
             _GenIMoniker,
             _GenIBindCtx,
@@ -888,14 +884,12 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
             _GenIEnumMoniker,
         ):
             with self.subTest(interface=interface.__name__):
-                self.assertTrue(interface._case_insensitive_)
+                self.assertFalse(interface._case_insensitive_)
 
 
 class Test_StaticDefinitions(unittest.TestCase):
-    # The static definitions are opt-in: generated modules still
-    # carry their own classes until known-symbol registration (a
-    # later, y-level step). These tests pin the static classes
-    # against the generated ones they will eventually replace.
+    # Known-symbol registration: generated modules carry the static
+    # classes themselves.
     def test_matches_generated(self):
         pairs = [
             (IMoniker, _GenIMoniker),
@@ -911,7 +905,7 @@ class Test_StaticDefinitions(unittest.TestCase):
                     [method.name for method in static._methods_],
                     [method.name for method in generated._methods_],
                 )
-                self.assertIsNot(static, generated)
+                self.assertIs(static, generated)
                 self.assertFalse(static._case_insensitive_)
 
     def test_ienummoniker_iteration_and_indexing(self):

@@ -1,13 +1,11 @@
-"""Opt-in static definitions for monikers and the Running Object Table.
+"""Static definitions for monikers and the Running Object Table.
 
-These definitions are not registered as known symbols yet, so
-generated modules keep their own classes; import from here
-explicitly to use them.  Creation functions (`CreateFileMoniker`
-and friends) are not part of this module yet: their public
-signatures are still to be discussed.
+Creation functions (`CreateFileMoniker` and friends) are not part
+of this module yet: their public signatures are still to be
+discussed.
 
-Unlike the generated class, `IMoniker.GetDisplayName` frees the
-callee's CoTaskMem allocation before returning the string.
+`IMoniker.GetDisplayName` frees the callee's CoTaskMem allocation
+before returning the string.
 """
 
 from ctypes import HRESULT, POINTER, byref, c_int, c_ulong, c_wchar_p
@@ -463,4 +461,13 @@ IMoniker._methods_ = [
         (["out"], POINTER(POINTER(IMoniker)), "ppmkOut"),
     ),
     COMMETHOD([], HRESULT, "IsSystemMoniker", (["out"], POINTER(c_ulong), "pdwMksys")),
+]
+
+
+__known_symbols__ = [
+    "IBindCtx",
+    "IEnumMoniker",
+    "IEnumString",
+    "IMoniker",
+    "IRunningObjectTable",
 ]
