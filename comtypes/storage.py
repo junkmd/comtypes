@@ -57,6 +57,19 @@ _, _OpenStreamHighLevelCaller = create_com_method_callers(
     ),
     IID_IStorage,
 )
+_, _EnumElementsHighLevelCaller = create_com_method_callers(
+    11,  # vtable index
+    COMMETHOD(
+        [],
+        HRESULT,
+        "EnumElements",
+        (["in"], c_ulong, "reserved1"),
+        (["in"], POINTER(c_ubyte), "reserved2"),
+        (["in"], c_ulong, "reserved3"),
+        (["out"], POINTER(POINTER(IEnumSTATSTG)), "ppenum"),
+    ),
+    IID_IStorage,
+)
 
 
 class IStorage(IUnknown):
@@ -137,6 +150,7 @@ class IStorage(IUnknown):
         def Stat(self, grfStatFlag: hints.Incomplete) -> hints.Incomplete: ...
     else:
         OpenStream = instancemethod(_OpenStreamHighLevelCaller, None, None)
+        EnumElements = instancemethod(_EnumElementsHighLevelCaller, None, None)
 
 
 IEnumSTATSTG._methods_ = [

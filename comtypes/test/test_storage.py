@@ -9,7 +9,7 @@ from pathlib import Path
 
 import comtypes
 from comtypes.malloc import CoGetMalloc
-from comtypes.storage import WSTRING, IStorage, tagSTATSTG
+from comtypes.storage import WSTRING, IEnumSTATSTG, IStorage, tagSTATSTG
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
@@ -170,14 +170,18 @@ class Test_Revert(unittest.TestCase):
         self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
 
 
-# TODO: Auto-generated methods based on type info are remote-side and hard
-#       to call from the client.
-#       If a proper invocation method or workaround is found, testing
-#       becomes possible.
-#       See: https://github.com/enthought/comtypes/issues/607
-# class Test_RemoteEnumElements(unittest.TestCase):
-#     def test_RemoteEnumElements(self):
-#         pass
+class Test_EnumElements(unittest.TestCase):
+    def test_EnumElements(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage.CreateStorage("foo", RW_EXCLUSIVE_TX, 0, 0)
+        with self.assertRaises(COMError) as cm:
+            storage.RemoteEnumElements(0, 0, None, 0)
+        self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
+        penum = storage.EnumElements(0, None, 0)
+        self.assertIsInstance(penum, IEnumSTATSTG)
+        stat, fetched = penum.RemoteNext(1)
+        self.assertEqual(stat.pwcsName, "foo")
+        self.assertTrue(fetched)
 
 
 class Test_DestroyElement(unittest.TestCase):
