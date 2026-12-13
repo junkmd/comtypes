@@ -1,5 +1,5 @@
 from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_wchar_p, pointer
-from ctypes.wintypes import _FILETIME, _LARGE_INTEGER, _ULARGE_INTEGER
+from ctypes.wintypes import FILETIME, LARGE_INTEGER, ULARGE_INTEGER
 from typing import TYPE_CHECKING
 
 from comtypes import COMMETHOD, GUID, IUnknown
@@ -71,10 +71,10 @@ class tagSTATSTG(Structure):
     _fields_ = [
         ("pwcsName", WSTRING),
         ("type", c_ulong),
-        ("cbSize", _ULARGE_INTEGER),
-        ("mtime", _FILETIME),
-        ("ctime", _FILETIME),
-        ("atime", _FILETIME),
+        ("cbSize", ULARGE_INTEGER),
+        ("mtime", FILETIME),
+        ("ctime", FILETIME),
+        ("atime", FILETIME),
         ("grfMode", c_ulong),
         ("grfLocksSupported", c_ulong),
         ("clsid", GUID),
@@ -120,19 +120,19 @@ IStream._methods_ = [
         [],
         HRESULT,
         "RemoteSeek",
-        (["in"], _LARGE_INTEGER, "dlibMove"),
+        (["in"], LARGE_INTEGER, "dlibMove"),
         (["in"], c_ulong, "dwOrigin"),
-        (["out"], POINTER(_ULARGE_INTEGER), "plibNewPosition"),
+        (["out"], POINTER(ULARGE_INTEGER), "plibNewPosition"),
     ),
-    COMMETHOD([], HRESULT, "SetSize", (["in"], _ULARGE_INTEGER, "libNewSize")),
+    COMMETHOD([], HRESULT, "SetSize", (["in"], ULARGE_INTEGER, "libNewSize")),
     COMMETHOD(
         [],
         HRESULT,
         "RemoteCopyTo",
         (["in"], POINTER(IStream), "pstm"),
-        (["in"], _ULARGE_INTEGER, "cb"),
-        (["out"], POINTER(_ULARGE_INTEGER), "pcbRead"),
-        (["out"], POINTER(_ULARGE_INTEGER), "pcbWritten"),
+        (["in"], ULARGE_INTEGER, "cb"),
+        (["out"], POINTER(ULARGE_INTEGER), "pcbRead"),
+        (["out"], POINTER(ULARGE_INTEGER), "pcbWritten"),
     ),
     COMMETHOD([], HRESULT, "Commit", (["in"], c_ulong, "grfCommitFlags")),
     COMMETHOD([], HRESULT, "Revert"),
@@ -140,16 +140,16 @@ IStream._methods_ = [
         [],
         HRESULT,
         "LockRegion",
-        (["in"], _ULARGE_INTEGER, "libOffset"),
-        (["in"], _ULARGE_INTEGER, "cb"),
+        (["in"], ULARGE_INTEGER, "libOffset"),
+        (["in"], ULARGE_INTEGER, "cb"),
         (["in"], c_ulong, "dwLockType"),
     ),
     COMMETHOD(
         [],
         HRESULT,
         "UnlockRegion",
-        (["in"], _ULARGE_INTEGER, "libOffset"),
-        (["in"], _ULARGE_INTEGER, "cb"),
+        (["in"], ULARGE_INTEGER, "libOffset"),
+        (["in"], ULARGE_INTEGER, "cb"),
         (["in"], c_ulong, "dwLockType"),
     ),
     COMMETHOD(
