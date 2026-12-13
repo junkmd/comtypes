@@ -35,6 +35,7 @@ packages = [
     "comtypes",
     "comtypes._post_coinit",
     "comtypes.client",
+    "comtypes.monikers",
     "comtypes.server",
     "comtypes.tools",
     "comtypes.tools.codegenerator",

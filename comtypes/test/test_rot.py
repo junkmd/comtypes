@@ -4,7 +4,7 @@ from _ctypes import COMError
 
 from comtypes import GUID, hresult
 from comtypes.client import CreateObject, GetModule
-from comtypes.monikers import IEnumMoniker
+from comtypes.monikers import IEnumMoniker, IMoniker
 from comtypes.test.monikers_helper import (
     MK_E_UNAVAILABLE,
     ROTFLAGS_ALLOWANYCLIENT,
@@ -50,9 +50,18 @@ class Test_Register_Revoke_GetObject_IsRunning(unittest.TestCase):
 
 class Test_EnumRunning(unittest.TestCase):
     def test_returns_enum_moniker(self):
+        vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
+        item_id = str(GUID.create_new())
+        mon = CreateItemMoniker("!", item_id)
         rot = GetRunningObjectTable()
-        enum_moniker = rot.EnumRunning()
-        self.assertIsInstance(enum_moniker, IEnumMoniker)
+        self.assertIsInstance(rot.EnumRunning(), IEnumMoniker)
+        dw_reg = rot.Register(ROTFLAGS_ALLOWANYCLIENT, vidctl, mon)
+        # Since a moniker was registered in the ROT in the previous step, there
+        # is at least one moniker present in the ROT.
+        self.assertIsInstance(rot.EnumRunning()[0], IMoniker)
+        for m in rot.EnumRunning():
+            self.assertIsInstance(m, IMoniker)
+        rot.Revoke(dw_reg)
 
 
 class Test_NoteChangeTime_GetTimeOfLastChange(unittest.TestCase):
