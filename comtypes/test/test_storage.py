@@ -11,6 +11,8 @@ from pathlib import Path
 import comtypes
 import comtypes.client
 from comtypes.malloc import CoGetMalloc
+from comtypes.storage import IEnumSTATSTG, IStorage
+from comtypes.stream import IStream, tagSTATSTG
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
@@ -18,13 +20,10 @@ from comtypes.test.time_structs_helper import (
 )
 
 comtypes.client.GetModule("portabledeviceapi.dll")
-from comtypes.gen.PortableDeviceApiLib import (
-    WSTRING,
-    IEnumSTATSTG,
-    IStorage,
-    IStream,
-    tagSTATSTG,
-)
+from comtypes.gen.PortableDeviceApiLib import IEnumSTATSTG as _GenIEnumSTATSTG
+from comtypes.gen.PortableDeviceApiLib import IStorage as _GenIStorage
+from comtypes.gen.PortableDeviceApiLib import IStream as _GenIStream
+from comtypes.gen.PortableDeviceApiLib import tagSTATSTG as _GenTagSTATSTG
 
 STGTY_STORAGE = 1
 
@@ -42,7 +41,7 @@ STGM_TRANSACTED = 0x00010000
 STGMOVE_MOVE = 0
 STREAM_SEEK_SET = 0
 
-STG_E_PATHNOTFOUND = -2147287038
+STG_E_FILENOTFOUND = -2147287038
 STG_E_INVALIDFLAG = -2147286785
 STG_E_ACCESSDENIED = -2147287035  # 0x80030005
 STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
@@ -53,9 +52,23 @@ _StgCreateDocfile = _ole32.StgCreateDocfile
 _StgCreateDocfile.argtypes = [PWCHAR, DWORD, DWORD, POINTER(POINTER(IStorage))]
 _StgCreateDocfile.restype = HRESULT
 
+# Same entry point typed with the generated definition, for the
+# characterization tests at the bottom of this file. A separate
+# `OleDLL` instance is required: `_ole32.StgCreateDocfile` is the
+# same function object, so assigning `argtypes` again would
+# overwrite the static typing above.
+_StgCreateDocfileGen = OleDLL("ole32").StgCreateDocfile
+_StgCreateDocfileGen.argtypes = [
+    PWCHAR,
+    DWORD,
+    DWORD,
+    POINTER(POINTER(_GenIStorage)),
+]
+_StgCreateDocfileGen.restype = HRESULT
 
-def _get_pwcsname(stat: tagSTATSTG) -> WSTRING:
-    return WSTRING.from_address(ctypes.addressof(stat) + tagSTATSTG.pwcsName.offset)
+
+def _get_pwcsname(stat, cls=tagSTATSTG):
+    return ctypes.c_wchar_p.from_address(ctypes.addressof(stat) + cls.pwcsName.offset)
 
 
 RW_EXCLUSIVE = STGM_READWRITE | STGM_SHARE_EXCLUSIVE
@@ -68,6 +81,12 @@ CREATE_TEMP_TESTDOC = CREATE_TESTDOC | STGM_DELETEONRELEASE
 def _create_docfile(mode: int, name: str | None = None) -> IStorage:
     stg = POINTER(IStorage)()
     _StgCreateDocfile(name, mode, 0, byref(stg))
+    return stg  # type: ignore
+
+
+def _create_docfile_generated(mode: int) -> _GenIStorage:
+    stg = POINTER(_GenIStorage)()
+    _StgCreateDocfileGen(None, mode, 0, byref(stg))
     return stg  # type: ignore
 
 
@@ -97,10 +116,14 @@ class Test_CreateStream(unittest.TestCase):
         self.assertFalse(filepath.exists())
         name_ptr = _get_pwcsname(stat)
         self.assertEqual(name_ptr.value, stat.pwcsName)
-        malloc = CoGetMalloc()
-        self.assertEqual(malloc.DidAlloc(name_ptr), 1)
-        del stat  # `pwcsName` is expected to be freed here.
-        # `DidAlloc` checks are skipped to avoid using a dangling pointer.
+        # The static `tagSTATSTG` already copied the name and freed
+        # the callee's allocation, so the name stays readable and
+        # must not be freed by the caller. `DidAlloc` cannot prove
+        # the freeing here: the ctypes-owned copy may reuse the
+        # freed block, which `DidAlloc` still reports as allocated.
+        # The freeing itself is pinned with a synthetic allocation
+        # in `test_stream`.
+        self.assertEqual(stat.pwcsName, name_ptr.value)
 
 
 class Test_RemoteOpenStream(unittest.TestCase):
@@ -110,11 +133,33 @@ class Test_RemoteOpenStream(unittest.TestCase):
     # receives NULL for `ppstm` and fails, even for an existing stream.
     # See: https://github.com/enthought/comtypes/issues/607
     def test_remote_open_stream_fails_locally_with_invalid_pointer(self):
-        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage = _create_docfile_generated(mode=CREATE_TEMP_TESTDOC)
         storage.CreateStream("example", RW_EXCLUSIVE_CREATE, 0, 0)
         with self.assertRaises(COMError) as cm:
             storage.RemoteOpenStream("example", 0, None, RW_EXCLUSIVE, 0)
         self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
+
+
+class Test_OpenStream(unittest.TestCase):
+    # The local signature added by the static definition; the
+    # generated `RemoteOpenStream` failure is pinned by
+    # `Test_RemoteOpenStream` above.
+    # See: https://github.com/enthought/comtypes/issues/607
+    def test_opens_existing_stream(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        stream = storage.CreateStream("example", RW_EXCLUSIVE_CREATE, 0, 0)
+        test_data = b"Some data"
+        pv = (c_ubyte * len(test_data)).from_buffer(bytearray(test_data))
+        stream.RemoteWrite(pv, len(test_data))
+        stream.Commit(STGC_DEFAULT)
+        del stream
+        opened = storage.OpenStream("example", None, RW_EXCLUSIVE, 0)
+        self.assertIsInstance(opened, IStream)
+        read_buffer, data_read = opened.RemoteRead(1024)
+        self.assertEqual(bytearray(read_buffer)[0:data_read], test_data)
+        with self.assertRaises(COMError) as cm:
+            storage.OpenStream("non_existent", None, RW_EXCLUSIVE, 0)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
 
 class Test_CreateStorage(unittest.TestCase):
@@ -129,7 +174,7 @@ class Test_OpenStorage(unittest.TestCase):
         parent = _create_docfile(mode=CREATE_TEMP_TESTDOC)
         with self.assertRaises(COMError) as cm:
             parent.OpenStorage("child", None, RW_EXCLUSIVE_TX, None, 0)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
         parent.CreateStorage("child", RW_EXCLUSIVE_TX, 0, 0)
         child = parent.OpenStorage("child", None, RW_EXCLUSIVE_TX, None, 0)
         self.assertEqual("child", child.Stat(STATFLAG_DEFAULT).pwcsName)
@@ -157,7 +202,7 @@ class Test_MoveElementTo(unittest.TestCase):
         self.assertEqual("bar", opened_stg.Stat(STATFLAG_DEFAULT).pwcsName)
         with self.assertRaises(COMError) as cm:
             src_stg.OpenStorage("foo", None, RW_EXCLUSIVE_TX, None, 0)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
 
 class Test_Revert(unittest.TestCase):
@@ -170,7 +215,7 @@ class Test_Revert(unittest.TestCase):
         foo.Revert()
         with self.assertRaises(COMError) as cm:
             foo.OpenStorage("bar", None, RW_EXCLUSIVE_TX, None, 0)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
 
 class Test_RemoteEnumElements(unittest.TestCase):
@@ -178,11 +223,39 @@ class Test_RemoteEnumElements(unittest.TestCase):
     # `cbReserved2` argument shifts the local call so `ppenum` is NULL.
     # See: https://github.com/enthought/comtypes/issues/607
     def test_remote_enum_elements_fails_locally_with_invalid_pointer(self):
-        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage = _create_docfile_generated(mode=CREATE_TEMP_TESTDOC)
         storage.CreateStorage("child", RW_EXCLUSIVE_TX, 0, 0)
         with self.assertRaises(COMError) as cm:
             storage.RemoteEnumElements(0, 0, None, 0)
         self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
+
+
+class Test_EnumElements(unittest.TestCase):
+    # The local signature added by the static definition; the
+    # generated `RemoteEnumElements` failure is pinned by
+    # `Test_RemoteEnumElements` above.
+    # See: https://github.com/enthought/comtypes/issues/607
+    def test_enumerates_elements_with_automatic_freeing(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage.CreateStream("stream1", RW_EXCLUSIVE_CREATE, 0, 0)
+        storage.CreateStorage("storage1", RW_EXCLUSIVE_TX, 0, 0)
+        enum = storage.EnumElements(0, None, 0)
+        self.assertIsInstance(enum, IEnumSTATSTG)
+        names = []
+        for stat in enum:
+            self.assertIsInstance(stat, tagSTATSTG)
+            # Each name was copied and the callee's allocation
+            # freed by the static `tagSTATSTG` conversion, so it
+            # stays readable on repeated access.
+            self.assertEqual(stat.pwcsName, stat.pwcsName)
+            names.append(stat.pwcsName)
+        self.assertEqual(sorted(names), ["storage1", "stream1"])
+        # `__getitem__` resets first, so indexing works after the
+        # enumeration above exhausted the enumerator, at the cost
+        # of destroying the current position.
+        self.assertIn(enum[0].pwcsName, names)
+        with self.assertRaises(IndexError):
+            enum[2]
 
 
 class Test_DestroyElement(unittest.TestCase):
@@ -192,13 +265,13 @@ class Test_DestroyElement(unittest.TestCase):
         storage.DestroyElement("example")
         with self.assertRaises(COMError) as cm:
             storage.OpenStorage("example", None, RW_EXCLUSIVE_TX, None, 0)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
     def test_fails_to_destroy_non_existent_element(self):
         storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
         with self.assertRaises(COMError) as cm:
             storage.DestroyElement("non_existent")
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
 
 class Test_RenameElement(unittest.TestCase):
@@ -210,7 +283,7 @@ class Test_RenameElement(unittest.TestCase):
         self.assertEqual("sample", sample.Stat(STATFLAG_DEFAULT).pwcsName)
         with self.assertRaises(COMError) as cm:
             storage.OpenStorage("example", None, RW_EXCLUSIVE_TX, None, 0)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
     def test_fails_if_destination_exists(self):
         storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
@@ -253,7 +326,7 @@ class Test_SetElementTimes(unittest.TestCase):
         self.assertEqual(CompareFileTime(FIXED_TEST_FILETIME, modified_stat.mtime), 0)
         with self.assertRaises(COMError) as cm:
             storage.SetElementTimes("NonExistent", None, None, FIXED_TEST_FILETIME)
-        self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
+        self.assertEqual(cm.exception.hresult, STG_E_FILENOTFOUND)
 
 
 class Test_SetClass(unittest.TestCase):
@@ -328,10 +401,14 @@ class Test_Stat(unittest.TestCase):
         self.assertEqual(stat.grfStateBits, 0)
         name_ptr = _get_pwcsname(stat)
         self.assertEqual(name_ptr.value, stat.pwcsName)
-        malloc = CoGetMalloc()
-        self.assertEqual(malloc.DidAlloc(name_ptr), 1)
-        del stat  # `pwcsName` is expected to be freed here.
-        # `DidAlloc` checks are skipped to avoid using a dangling pointer.
+        # The static `tagSTATSTG` already copied the name and freed
+        # the callee's allocation, so the name stays readable and
+        # must not be freed by the caller. `DidAlloc` cannot prove
+        # the freeing here: the ctypes-owned copy may reuse the
+        # freed block, which `DidAlloc` still reports as allocated.
+        # The freeing itself is pinned with a synthetic allocation
+        # in `test_stream`.
+        self.assertEqual(stat.pwcsName, name_ptr.value)
 
     def test_stat_returns_none_for_pwcsname_with_noname_flag(self):
         storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
@@ -342,12 +419,11 @@ class Test_Stat(unittest.TestCase):
         self.assertEqual(stat.type, STGTY_STORAGE)
 
 
-# Characterization of the generated definitions, recorded before static
-# `IStream`/`IStorage` definitions are introduced. These tests pin the
-# current, pre-fix behavior so the static definitions and the later
-# known-symbol registration can be checked against it. Where a test
-# records a defect, its comments say so; fixing the defect is
-# expected to replace the test, not to keep it.
+# Characterization of the generated definitions. The static
+# definitions above are opt-in and not known symbols yet, so the
+# generated classes still exist unchanged; these tests pin their
+# behavior (including defects) as the baseline for the later
+# known-symbol registration.
 
 
 class Test_Stat_pwcsName(unittest.TestCase):
@@ -362,9 +438,9 @@ class Test_Stat_pwcsName(unittest.TestCase):
     # generated one, this test is expected to be replaced by one
     # asserting the allocation is gone.
     def test_pwcsname_not_freed_when_stat_discarded(self):
-        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage = _create_docfile_generated(mode=CREATE_TEMP_TESTDOC)
         stat = storage.Stat(STATFLAG_DEFAULT)
-        name_ptr = _get_pwcsname(stat)
+        name_ptr = _get_pwcsname(stat, _GenTagSTATSTG)
         self.assertIsNotNone(name_ptr.value)
         # Keep the raw address: `name_ptr` shares storage with the
         # `stat` field, so it must not be read after `del stat`.
@@ -384,13 +460,13 @@ class Test_GeneratedDefinitions(unittest.TestCase):
     def test_ienumstatstg_method_names(self):
         # The generated enumerator exposes `RemoteNext`, not `Next`.
         self.assertEqual(
-            [method.name for method in IEnumSTATSTG._methods_],
+            [method.name for method in _GenIEnumSTATSTG._methods_],
             ["RemoteNext", "Skip", "Reset", "Clone"],
         )
 
     def test_istorage_method_names(self):
         self.assertEqual(
-            [method.name for method in IStorage._methods_],
+            [method.name for method in _GenIStorage._methods_],
             [
                 "CreateStream",
                 "RemoteOpenStream",
@@ -414,7 +490,7 @@ class Test_GeneratedDefinitions(unittest.TestCase):
         # Own methods only; `RemoteRead`/`RemoteWrite` are inherited
         # from `ISequentialStream`.
         self.assertEqual(
-            [method.name for method in IStream._methods_],
+            [method.name for method in _GenIStream._methods_],
             [
                 "RemoteSeek",
                 "SetSize",
@@ -433,13 +509,13 @@ class Test_GeneratedDefinitions(unittest.TestCase):
         # static definitions default to `False`, so this difference
         # must be resolved or announced before known-symbol
         # registration replaces the generated classes.
-        for interface in (IStream, IStorage, IEnumSTATSTG):
+        for interface in (_GenIStream, _GenIStorage, _GenIEnumSTATSTG):
             with self.subTest(interface=interface.__name__):
                 self.assertTrue(interface._case_insensitive_)
 
     def test_tagstatstg_layout(self):
         self.assertEqual(
-            [name for name, _ in tagSTATSTG._fields_],
+            [name for name, _ in _GenTagSTATSTG._fields_],
             [
                 "pwcsName",
                 "type",
@@ -490,7 +566,29 @@ class Test_GeneratedDefinitions(unittest.TestCase):
             ),
         }[ctypes.sizeof(ctypes.c_void_p)]
         expected_size, expected_offsets = expected
-        self.assertEqual(ctypes.sizeof(tagSTATSTG), expected_size)
+        self.assertEqual(ctypes.sizeof(_GenTagSTATSTG), expected_size)
         for name, offset in expected_offsets.items():
             with self.subTest(field=name):
-                self.assertEqual(getattr(tagSTATSTG, name).offset, offset)
+                self.assertEqual(getattr(_GenTagSTATSTG, name).offset, offset)
+
+
+class Test_StaticDefinitions(unittest.TestCase):
+    def test_iids_and_method_names_match_generated(self):
+        for static, generated in (
+            (IStorage, _GenIStorage),
+            (IEnumSTATSTG, _GenIEnumSTATSTG),
+        ):
+            with self.subTest(interface=static.__name__):
+                self.assertEqual(static._iid_, generated._iid_)
+                self.assertEqual(
+                    [method.name for method in static._methods_],
+                    [method.name for method in generated._methods_],
+                )
+                # Static definitions keep the default; resolving
+                # the difference from the generated `True` is
+                # deferred to known-symbol registration.
+                self.assertFalse(static._case_insensitive_)
+
+    def test_local_signature_methods_exist(self):
+        self.assertTrue(callable(IStorage.OpenStream))
+        self.assertTrue(callable(IStorage.EnumElements))
