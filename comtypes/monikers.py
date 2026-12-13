@@ -16,7 +16,6 @@ WSTRING = c_wchar_p
 
 
 class IEnumString(IUnknown):
-    _case_insensitive_ = True
     _iid_ = GUID("{00000101-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
@@ -38,7 +37,6 @@ class IEnumString(IUnknown):
 
 
 class IEnumMoniker(IUnknown):
-    _case_insensitive_ = True
     _iid_ = GUID("{00000102-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
@@ -70,7 +68,6 @@ class IEnumMoniker(IUnknown):
 
 
 class IRunningObjectTable(IUnknown):
-    _case_insensitive_ = True
     _iid_ = GUID("{00000010-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
@@ -95,7 +92,6 @@ class IRunningObjectTable(IUnknown):
 
 
 class IBindCtx(IUnknown):
-    _case_insensitive_ = True
     _iid_ = GUID("{0000000E-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
@@ -124,7 +120,6 @@ class IBindCtx(IUnknown):
 
 
 class IMoniker(IPersistStream):
-    _case_insensitive_ = True
     _iid_ = GUID("{0000000F-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
