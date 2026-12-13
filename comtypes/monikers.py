@@ -6,7 +6,7 @@ from comtypes import COMMETHOD, GUID, IUnknown, tagBIND_OPTS2
 from comtypes.persist import IPersistStream
 
 if TYPE_CHECKING:
-    from comtypes import hints
+    from comtypes import hints  # type: ignore
 
 
 WSTRING = c_wchar_p
