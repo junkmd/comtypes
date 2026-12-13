@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import comtypes
+from comtypes._recordinfo import SupportsRecordInfo
 
 if TYPE_CHECKING:
     from _ctypes import _PyCSimpleType
@@ -435,6 +436,55 @@ def _fix_inout_args(
     return call_with_inout
 
 
+def _find_out_record_slots(m: _ComMemberSpec) -> tuple[int, Sequence[int]] | None:
+    """Returns (number of outs, result indexes of out-only record params) or None.
+
+    Only [out]-only parameters whose pointed-to type is a record are considered.
+    [in, out] parameters are excluded, because the ownership of their contents
+    is ambiguous.
+    """
+    if not m.paramflags:
+        return None
+    outnum = 0
+    slots: list[int] = []
+    for (flags, *_), atyp in zip(m.paramflags, m.argtypes):
+        if flags & PARAMFLAG_FOUT:
+            if not (flags & PARAMFLAG_FIN):
+                # Array of or pointer to type `atyp` was passed,
+                # pointer to `_type_` expected.
+                if issubclass(getattr(atyp, "_type_", None), SupportsRecordInfo):
+                    slots.append(outnum)
+            outnum += 1
+    return (outnum, slots) if slots else None
+
+
+def _fix_out_records_lifetime(
+    func: Callable[..., Any], n_outs: int, slots: Sequence[int]
+) -> Callable[..., Any]:
+    """This function provides special handling for records returned through
+    `[out]` parameters.
+
+    The server transfers ownership of the record's managed resources to the
+    caller, so the returned record must release them when it is destroyed.
+    `ctypes` has no notion of this ownership transfer, so `comtypes` releases
+    the resources on the caller's behalf.
+    """
+
+    def call_and_own(self, *args, **kw):
+        # Imported here to avoid a circular import
+        from comtypes import recordinfo
+
+        res = func(self, *args, **kw)
+        if n_outs == 1:
+            return recordinfo.prevent_outparam_leak(res)
+        res = list(res)
+        for i in slots:
+            res[i] = recordinfo.prevent_outparam_leak(res[i])
+        return tuple(res)
+
+    return call_and_own
+
+
 ################################################################
 
 
@@ -592,6 +642,11 @@ class ComMemberGenerator:
         self, m: _ComMemberSpec, func: Callable[..., Any]
     ) -> Callable[..., Any]:
         """This is a workaround. See `_fix_inout_args` docstring and comments."""
+        # Wrap the out-only record handling innermost, so that it runs
+        # before `_fix_inout_args` replaces the [in, out] results.
+        recslots = _find_out_record_slots(m)
+        if recslots is not None:
+            func = _fix_out_records_lifetime(func, *recslots)
         if m.paramflags:
             dirflags = [(p[0] & (PARAMFLAG_FIN | PARAMFLAG_FOUT)) for p in m.paramflags]
             if (PARAMFLAG_FIN | PARAMFLAG_FOUT) in dirflags:
