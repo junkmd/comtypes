@@ -5,18 +5,29 @@
   IPersistPropertyBag
   IPropertyBag2
   IPersistPropertyBag2
+  IPersistStream
 
 The 'DictPropertyBag' class is a class implementing the IPropertyBag
 interface, useful in client code.
 """
 
-from ctypes import POINTER, Structure, byref, c_int, c_ulong, c_ushort, c_wchar_p
-from ctypes.wintypes import BOOL, DWORD, WORD
+from ctypes import (
+    HRESULT,
+    POINTER,
+    Structure,
+    byref,
+    c_int,
+    c_ulong,
+    c_ushort,
+    c_wchar_p,
+)
+from ctypes.wintypes import BOOL, DWORD, ULARGE_INTEGER, WORD
 from typing import TYPE_CHECKING, Any
 
-from comtypes import COMMETHOD, GUID, HRESULT, IPersist, IUnknown
+from comtypes import COMMETHOD, GUID, IPersist, IUnknown
 from comtypes.automation import VARIANT, tagEXCEPINFO
 from comtypes.malloc import _CoTaskMemFree
+from comtypes.stream import IStream
 
 if TYPE_CHECKING:
     from comtypes import hints  # type: ignore
@@ -271,6 +282,33 @@ class IPersistFile(IPersist):
         def SaveCompleted(self, pszFileName: str) -> hints.Hresult: ...
 
 
+class IPersistStream(IPersist):
+    _iid_ = GUID("{00000109-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+
+    if TYPE_CHECKING:  # commembers
+
+        def IsDirty(self) -> hints.Hresult: ...
+        def Load(self, pstm: IStream) -> hints.Hresult: ...
+        def Save(self, pstm: IStream, fClearDirty: bool) -> hints.Hresult: ...
+        def GetSizeMax(self) -> int: ...
+
+    _methods_ = [
+        COMMETHOD([], HRESULT, "IsDirty"),
+        COMMETHOD([], HRESULT, "Load", (["in"], POINTER(IStream), "pstm")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Save",
+            (["in"], POINTER(IStream), "pstm"),
+            (["in"], c_int, "fClearDirty"),
+        ),
+        COMMETHOD(
+            [], HRESULT, "GetSizeMax", (["out"], POINTER(ULARGE_INTEGER), "pcbSize")
+        ),
+    ]
+
+
 from comtypes import COMObject
 from comtypes.hresult import E_INVALIDARG, S_OK
 
@@ -312,8 +350,8 @@ class DictPropertyBag(COMObject):
 # fmt: off
 __known_symbols__ = [
     "CLIPFORMAT", "DictPropertyBag", "IErrorLog", "IPersistFile",
-    "IPersistPropertyBag", "IPersistPropertyBag2", "IPropertyBag",
-    "IPropertyBag2", "tagPROPBAG2", "PROPBAG2_TYPE_DATA",
+    "IPersistPropertyBag", "IPersistPropertyBag2", "IPersistStream",
+    "IPropertyBag", "IPropertyBag2", "tagPROPBAG2", "PROPBAG2_TYPE_DATA",
     "PROPBAG2_TYPE_MONIKER", "PROPBAG2_TYPE_OBJECT", "PROPBAG2_TYPE_STORAGE",
     "PROPBAG2_TYPE_STREAM", "PROPBAG2_TYPE_UNDEFINED", "PROPBAG2_TYPE_URL",
     "STGM_CONVERT", "STGM_CREATE", "STGM_DELETEONRELEASE", "STGM_DIRECT",

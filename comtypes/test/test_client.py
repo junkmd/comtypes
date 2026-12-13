@@ -82,11 +82,12 @@ class Test_GetModule(ut.TestCase):
     def test_msvidctl(self):
         with contextlib.redirect_stdout(None):  # suppress warnings
             mod = comtypes.client.GetModule("msvidctl.dll")
-        from comtypes.persist import IPersist
+        from comtypes.persist import IPersist, IPersistStream
         from comtypes.storage import IEnumSTATSTG, IStorage, tagRemSNB
         from comtypes.typeinfo import IRecordInfo
 
         self.assertIs(mod.IPersist, IPersist)
+        self.assertIs(mod.IPersistStream, IPersistStream)
         self.assertIs(mod.IRecordInfo, IRecordInfo)
         self.assertIs(mod.IEnumSTATSTG, IEnumSTATSTG)
         self.assertIs(mod.IStorage, IStorage)

@@ -561,7 +561,7 @@ class DispPropertyGenerator(PropertyGenerator):
 
 
 def create_com_method_callers(
-    vtable_index: int, m: _ComMemberSpec, iid: Optional["comtypes.GUID"]
+    vtable_index: int, m: _ComMemberSpec, iid: "comtypes.GUID | None"
 ) -> tuple["_CFunctionType", Callable[..., Any]]:
     """Returns low and high level foreign functions that will call a COM method."""
     proto = ctypes.WINFUNCTYPE(m.restype, *m.argtypes)
