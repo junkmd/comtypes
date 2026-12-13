@@ -35,18 +35,22 @@ from pathlib import Path
 
 import comtypes.client
 from comtypes import hresult
-from comtypes.malloc import CoGetMalloc
+from comtypes.malloc import CoGetMalloc, _CoTaskMemAlloc
+from comtypes.stream import IStream, tagSTATSTG
 from comtypes.test.gdi_helper import BI_RGB, _GdiFlush, create_image_rendering_dc
 
 comtypes.client.GetModule("portabledeviceapi.dll")
 # The stdole module is generated automatically during the portabledeviceapi
 # module generation.
 import comtypes.gen.stdole as stdole
-from comtypes.gen.PortableDeviceApiLib import WSTRING, IStream, tagSTATSTG
+from comtypes.gen.PortableDeviceApiLib import WSTRING
+from comtypes.gen.PortableDeviceApiLib import IStream as _GeneratedIStream
+from comtypes.gen.PortableDeviceApiLib import tagSTATSTG as _GeneratedTagSTATSTG
 
 SIZE_T = c_size_t
 
 STATFLAG_DEFAULT = 0
+STATFLAG_NONAME = 1
 STGC_DEFAULT = 0
 
 EACCES = 13  # Permission denied
@@ -224,8 +228,85 @@ class Test_Stat(ut.TestCase):
         self.assertIsNone(name_ptr.value)
         malloc = CoGetMalloc()
         self.assertEqual(malloc.DidAlloc(name_ptr), -1)
-        del stat  # `pwcsName` is expected to be freed here.
-        # `DidAlloc` checks are skipped to avoid using a dangling pointer.
+
+
+class Test_StaticDefinitions(ut.TestCase):
+    # The static definitions are opt-in: generated modules still carry
+    # their own classes until known-symbol registration (a later,
+    # y-level step). These tests pin the static classes against the
+    # generated ones they will eventually replace.
+    def test_istream_matches_generated(self):
+        self.assertEqual(IStream._iid_, _GeneratedIStream._iid_)
+        self.assertEqual(
+            [method.name for method in IStream._methods_],
+            [method.name for method in _GeneratedIStream._methods_],
+        )
+        self.assertIsNot(IStream, _GeneratedIStream)
+
+    def test_tagstatstg_layout_matches_generated(self):
+        self.assertEqual(ctypes.sizeof(tagSTATSTG), ctypes.sizeof(_GeneratedTagSTATSTG))
+        self.assertEqual(
+            [
+                (name, getattr(tagSTATSTG, name).offset)
+                for name, _ in tagSTATSTG._fields_
+            ],
+            [
+                (name, getattr(_GeneratedTagSTATSTG, name).offset)
+                for name, _ in _GeneratedTagSTATSTG._fields_
+            ],
+        )
+        self.assertIsNot(tagSTATSTG, _GeneratedTagSTATSTG)
+
+    def test_stat_noname(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmpfile = Path(t) / "noname_test.txt"
+            stm = _create_stream_on_file(
+                tmpfile,
+                STGM_READWRITE | STGM_SHARE_DENY_NONE | STGM_CREATE,
+                FILE_ATTRIBUTE_NORMAL,
+                True,
+            )
+            stat = stm.Stat(STATFLAG_NONAME)
+            self.assertIsNone(stat.pwcsName)
+            self.assertEqual(stat.type, STGTY_STREAM)
+
+    def test_outparam_copies_and_frees_pwcsname(self):
+        # Synthetic callee allocation: `__ctypes_from_outparam__` must
+        # copy the name and every other field, free the original
+        # CoTaskMem buffer, and leave `self` cleared so a repeated
+        # conversion cannot double-free.
+        name = "spam"
+        name_addr = _CoTaskMemAlloc((len(name) + 1) * ctypes.sizeof(ctypes.c_wchar))
+        self.assertTrue(name_addr)
+        ctypes.memmove(
+            name_addr, ctypes.create_unicode_buffer(name), (len(name) + 1) * 2
+        )
+        stat = tagSTATSTG()
+        ctypes.cast(
+            ctypes.addressof(stat) + tagSTATSTG.pwcsName.offset,
+            ctypes.POINTER(c_void_p),
+        ).contents.value = name_addr
+        stat.type = STGTY_STREAM
+        stat.cbSize = 42
+        stat.mtime.dwLowDateTime = 1
+        stat.mtime.dwHighDateTime = 2
+        stat.clsid = comtypes.GUID("{0000000C-0000-0000-C000-000000000046}")
+        malloc = CoGetMalloc()
+        self.assertEqual(malloc.DidAlloc(name_addr), 1)
+        result = stat.__ctypes_from_outparam__()
+        self.assertNotEqual(malloc.DidAlloc(name_addr), 1)
+        self.assertIsNone(stat.pwcsName)
+        self.assertEqual(result.pwcsName, name)
+        self.assertEqual(result.pwcsName, name)
+        self.assertEqual(result.type, STGTY_STREAM)
+        self.assertEqual(result.cbSize, 42)
+        self.assertEqual(result.mtime.dwLowDateTime, 1)
+        self.assertEqual(result.mtime.dwHighDateTime, 2)
+        self.assertEqual(result.clsid, stat.clsid)
+        # Repeated conversion of the cleared value does not crash.
+        again = stat.__ctypes_from_outparam__()
+        self.assertIsNone(again.pwcsName)
+        self.assertEqual(again.cbSize, 42)
 
 
 class Test_Clone(ut.TestCase):
@@ -287,12 +368,14 @@ class Test_LockRegion_UnlockRegion(ut.TestCase):
             self.assertEqual(bytearray(buf)[0:read], b"\x00\x00\x00\x00\x00ABCDE")
             # Verify that the actual file content on disk matches the expected data
             self.assertEqual(tmpfile.read_bytes(), b"\x00\x00\x00\x00\x00ABCDE")
+            self.assertEqual(stat.pwcsName, tmpfile.name)
+            # Repeated reads stay valid: the name is an owned copy.
+            self.assertEqual(stat.pwcsName, tmpfile.name)
             name_ptr = _get_pwcsname(stat)
-            self.assertEqual(name_ptr.value, stat.pwcsName)
             malloc = CoGetMalloc()
-            self.assertEqual(malloc.DidAlloc(name_ptr), 1)
-            del stat  # `pwcsName` is expected to be freed here.
-            # `DidAlloc` checks are skipped to avoid using a dangling pointer.
+            # The callee's CoTaskMem allocation was already freed by
+            # the out-parameter conversion; the copy is not CoTaskMem.
+            self.assertNotEqual(malloc.DidAlloc(name_ptr), 1)
 
 
 # TODO: If there is a standard Windows `IStream` implementation that supports
