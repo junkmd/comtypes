@@ -126,13 +126,13 @@ class Test_DictPropertyBag(ut.TestCase):
 
 class Test_IPersistStream(ut.TestCase):
     def test_matches_generated_definition(self):
-        self.assertIsNot(persist.IPersistStream, _GenIPersistStream)
+        self.assertIs(persist.IPersistStream, _GenIPersistStream)
         self.assertEqual(persist.IPersistStream._iid_, _GenIPersistStream._iid_)
         self.assertEqual(
             [method.name for method in persist.IPersistStream._methods_],
             [method.name for method in _GenIPersistStream._methods_],
         )
-        self.assertNotIn("IPersistStream", persist.__known_symbols__)
+        self.assertIn("IPersistStream", persist.__known_symbols__)
 
     def test_shelllink_save_load_roundtrip(self):
         sl1 = CoCreateInstance(CLSID_ShellLink, interface=shelllink.IShellLinkW)
@@ -171,7 +171,7 @@ class Test_IPersistStorage(ut.TestCase):
                 "HandsOffStorage",
             ],
         )
-        self.assertNotIn("IPersistStorage", persist.__known_symbols__)
+        self.assertIn("IPersistStorage", persist.__known_symbols__)
         # The storage/stream imports must not leak as re-exports.
         self.assertFalse(hasattr(persist, "IStorage"))
         self.assertFalse(hasattr(persist, "IStream"))

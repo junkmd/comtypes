@@ -260,5 +260,8 @@ IStream._methods_ = [
 # fmt: off
 __known_symbols__ = [
     'ISequentialStream',
+    'IStream',
+    'STATSTG',
+    'tagSTATSTG',
 ]
 # fmt: on

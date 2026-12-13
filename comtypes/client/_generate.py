@@ -267,6 +267,8 @@ def _get_known_namespaces() -> (
         "comtypes.typeinfo",
         "comtypes.automation",
         "comtypes.stream",
+        "comtypes.storage",
+        "comtypes.lockbytes",
         "comtypes",
         "ctypes.wintypes",
         "ctypes",

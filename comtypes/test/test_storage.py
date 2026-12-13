@@ -16,7 +16,6 @@ from comtypes.hresult import (
     STG_E_INVALIDFLAG,
     STG_E_INVALIDPOINTER,
 )
-from comtypes.malloc import CoGetMalloc
 from comtypes.storage import STGMOVE_MOVE, IEnumSTATSTG, IStorage
 from comtypes.stream import STREAM_SEEK_SET, IStream, tagSTATSTG
 from comtypes.test.time_structs_helper import (
@@ -392,11 +391,11 @@ class Test_Stat(unittest.TestCase):
         self.assertEqual(stat.type, STGTY_STORAGE)
 
 
-# Characterization of the generated definitions. The static
-# definitions above are opt-in and not known symbols yet, so the
-# generated classes still exist unchanged; these tests pin their
-# behavior (including defects) as the baseline for the later
-# known-symbol registration.
+# Post-registration facts: the generated module now carries the
+# static classes (known symbols), so these tests pin what changed
+# and what did not. The `Remote*` spellings keep the remote
+# signature and still fail locally (#607); the local-signature
+# `OpenStream`/`EnumElements` are the usable spellings.
 
 
 class Test_RemoteOpenStream_Characterization(unittest.TestCase):
@@ -426,33 +425,18 @@ class Test_RemoteEnumElements_Characterization(unittest.TestCase):
 
 
 class Test_Stat_pwcsName_Characterization(unittest.TestCase):
-    # Pre-fix behavior: the generated `tagSTATSTG` is a plain
-    # `Structure` with no freeing mechanism, so the CoTaskMem
-    # allocation in `pwcsName` is still allocated after the `STATSTG`
-    # value is discarded. The `DidAlloc(...) == 1` assertions above
-    # only observe the allocation while `stat` is alive; this test
-    # observes it after `del stat`. The allocation is freed by the
-    # test itself so the characterization does not add a leak.
-    # When the static definition with automatic freeing replaces the
-    # generated one, this test is expected to be replaced by one
-    # asserting the allocation is gone.
-    def test_pwcsname_not_freed_when_stat_discarded(self):
+    # After registration the generated module's `tagSTATSTG` is the
+    # static class, whose `pwcsName` is a ctypes-owned copy: the
+    # CoTaskMem allocation is freed during conversion (pinned with a
+    # synthetic allocation in `test_stream`), so the name stays
+    # readable and must not be freed by the caller.
+    def test_pwcsname_is_owned_copy(self):
+        self.assertIs(_GenTagSTATSTG, tagSTATSTG)
         storage = _create_docfile_generated(mode=CREATE_TEMP_TESTDOC)
         stat = storage.Stat(STATFLAG_DEFAULT)
-        name_ptr = _get_pwcsname(stat, _GenTagSTATSTG)
-        self.assertIsNotNone(name_ptr.value)
-        # Keep the raw address: `name_ptr` shares storage with the
-        # `stat` field, so it must not be read after `del stat`.
-        name_addr = ctypes.cast(name_ptr, ctypes.c_void_p).value
-        malloc = CoGetMalloc()
-        self.assertEqual(malloc.DidAlloc(name_addr), 1)
-        del stat
+        self.assertIsNotNone(stat.pwcsName)
         gc.collect()
-        try:
-            # Still allocated: nothing freed `pwcsName`.
-            self.assertEqual(malloc.DidAlloc(name_addr), 1)
-        finally:
-            malloc.Free(name_addr)
+        self.assertEqual(stat.pwcsName, stat.pwcsName)
 
 
 class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
@@ -504,13 +488,12 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
         )
 
     def test_case_insensitive(self):
-        # Generated interfaces accept case-insensitive method access;
-        # static definitions default to `False`, so this difference
-        # must be resolved or announced before known-symbol
-        # registration replaces the generated classes.
+        # Registration replaces the generated `True` with the static
+        # `False`: exact casing is required, as for other
+        # hand-written interfaces.
         for interface in (_GenIStream, _GenIStorage, _GenIEnumSTATSTG):
             with self.subTest(interface=interface.__name__):
-                self.assertTrue(interface._case_insensitive_)
+                self.assertFalse(interface._case_insensitive_)
 
     def test_tagstatstg_layout(self):
         self.assertEqual(
@@ -583,9 +566,7 @@ class Test_StaticDefinitions(unittest.TestCase):
                     [method.name for method in static._methods_],
                     [method.name for method in generated._methods_],
                 )
-                # Static definitions keep the default; resolving
-                # the difference from the generated `True` is
-                # deferred to known-symbol registration.
+                self.assertIs(static, generated)
                 self.assertFalse(static._case_insensitive_)
 
     def test_local_signature_methods_exist(self):

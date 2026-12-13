@@ -344,3 +344,6 @@ IStorage._methods_ = [
         (["in"], c_ulong, "grfStatFlag"),
     ),
 ]
+
+
+__known_symbols__ = ["IEnumSTATSTG", "IStorage", "tagRemSNB"]

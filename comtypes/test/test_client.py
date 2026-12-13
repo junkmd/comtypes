@@ -361,6 +361,38 @@ class Test_Constants(ut.TestCase):
         self.assertEqual(consts.MSVidCCService.None_, consts.None_)
         self.assertEqual(MSVidCtlLib.None_, consts.None_)
 
+    def test_known_storage_symbols(self):
+        # Structured-storage interfaces/structures are known symbols:
+        # generated modules carry the static classes themselves.
+        from comtypes import persist, storage, stream
+        from comtypes.client._generate import _get_known_namespaces
+
+        symbols, interfaces = _get_known_namespaces()
+        for name, mod in (
+            ("IStream", "comtypes.stream"),
+            ("tagSTATSTG", "comtypes.stream"),
+            ("STATSTG", "comtypes.stream"),
+            ("IStorage", "comtypes.storage"),
+            ("IEnumSTATSTG", "comtypes.storage"),
+            ("tagRemSNB", "comtypes.storage"),
+            ("IPersistStream", "comtypes.persist"),
+            ("IPersistStorage", "comtypes.persist"),
+            ("ILockBytes", "comtypes.lockbytes"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name], mod)
+        portable = comtypes.client.GetModule("portabledeviceapi.dll")
+        self.assertIs(portable.IStream, stream.IStream)
+        self.assertIs(portable.tagSTATSTG, stream.tagSTATSTG)
+        self.assertIs(portable.IStorage, storage.IStorage)
+        self.assertIs(portable.IEnumSTATSTG, storage.IEnumSTATSTG)
+        with contextlib.redirect_stdout(None):
+            msvid = comtypes.client.GetModule("msvidctl.dll")
+        self.assertIs(msvid.IPersistStream, persist.IPersistStream)
+        # `IPersistStorage` is not in these typelibs; its registration
+        # is pinned by the known-namespaces mapping above.
+        # `ILockBytes` likewise only appears via the mapping above.
+
     def test_enum_base_classes(self):
         """Test that enums with negative values are generated as IntEnum,
         and enums with only non-negative values are generated as IntFlag."""
