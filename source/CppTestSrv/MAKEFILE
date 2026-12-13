@@ -41,7 +41,7 @@ guids.obj : guids.c
 # Component/server source files
 #
 
-server.obj : server.cpp cunknown.h cfactory.h iface.h CoNumericSafearrayTest.h CoByteCompatibilityTest.h CoVariantErrorTest.h CoFixedPointNumberTest.h CoRecordSafearrayTest.h CoNamedPropertyTest.h CoComtypesDispPutRefTest.h CoCoClassParamTest.h CoOutRecordTest.h CoCArrayStructFieldTest.h CoRotRegistrationTest.h
+server.obj : server.cpp cunknown.h cfactory.h iface.h CoNumericSafearrayTest.h CoByteCompatibilityTest.h CoVariantErrorTest.h CoFixedPointNumberTest.h CoRecordSafearrayTest.h CoNamedPropertyTest.h CoComtypesDispPutRefTest.h CoCoClassParamTest.h CoOutRecordTest.h CoCArrayStructFieldTest.h CoRotRegistrationTest.h CoDataObjectTest.h
 	cl $(CPP_FLAGS) server.cpp
 
 CoComtypesDispRecordParamTest.obj : CoComtypesDispRecordParamTest.cpp \
@@ -99,6 +99,10 @@ CoRotRegistrationTest.obj : CoRotRegistrationTest.cpp \
 		CoRotRegistrationTest.h iface.h CUnknown.h
 	cl $(CPP_FLAGS) CoRotRegistrationTest.cpp
 
+CoDataObjectTest.obj : CoDataObjectTest.cpp \
+		CoDataObjectTest.h iface.h CUnknown.h
+	cl $(CPP_FLAGS) CoDataObjectTest.cpp
+
 #
 # Helper classes
 #
@@ -140,6 +144,7 @@ SERVER_OBJS = Server.obj     \
               CoOutRecordTest.obj      \
               CoCArrayStructFieldTest.obj      \
               CoRotRegistrationTest.obj      \
+              CoDataObjectTest.obj      \
               Registry.obj   \
               Cfactory.obj   \
               Cunknown.obj   \
