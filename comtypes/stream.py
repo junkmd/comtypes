@@ -1,10 +1,28 @@
-from ctypes import HRESULT, POINTER, c_ubyte, c_ulong, pointer
+from ctypes import (
+    HRESULT,
+    POINTER,
+    Structure,
+    byref,
+    c_ubyte,
+    c_ulong,
+    c_void_p,
+    c_wchar_p,
+    memmove,
+    pointer,
+    sizeof,
+)
+from ctypes.wintypes import FILETIME, LARGE_INTEGER, ULARGE_INTEGER
 from typing import TYPE_CHECKING
 
 from comtypes import COMMETHOD, GUID, IUnknown
+from comtypes.GUID import _CoTaskMemFree
+from comtypes.util import cast_field
 
 if TYPE_CHECKING:
+    from _ctypes import _CField
     from ctypes import Array as _CArrayType
+
+    from comtypes import hints  # type: ignore
 
 
 class ISequentialStream(IUnknown):
@@ -59,6 +77,150 @@ class ISequentialStream(IUnknown):
             the current seek pointer.
             """
             ...
+
+
+WSTRING = c_wchar_p
+
+
+class tagSTATSTG(Structure):
+    """Statistical data about an open storage, stream, or byte-array object.
+
+    https://learn.microsoft.com/en-us/windows/win32/api/objidl/ns-objidl-statstg
+
+    Unlike the generated-module class of the same name, where the caller
+    must free `pwcsName` with `CoTaskMemFree`, values returned through
+    this class own a copy of the name and the callee's allocation is
+    already freed: do not free `pwcsName`. A `memmove` value copy into
+    another `STATSTG` class shares the name pointer, so keep the source
+    alive and do not free through the copy. The automatic freeing only
+    runs for out-parameter conversion; array elements (e.g.
+    `RemoteNext` with `celt > 1`) and embedded structure fields are
+    outside this contract.
+    """
+
+    _fields_ = [
+        ("pwcsName", WSTRING),
+        ("type", c_ulong),
+        ("cbSize", ULARGE_INTEGER),
+        ("mtime", FILETIME),
+        ("ctime", FILETIME),
+        ("atime", FILETIME),
+        ("grfMode", c_ulong),
+        ("grfLocksSupported", c_ulong),
+        ("clsid", GUID),
+        ("grfStateBits", c_ulong),
+        ("reserved", c_ulong),
+    ]
+
+    if TYPE_CHECKING:
+        pwcsName: _CField[WSTRING, str | None, WSTRING | str | None]
+        type: _CField[c_ulong, int, c_ulong | int]
+        cbSize: _CField[ULARGE_INTEGER, int, ULARGE_INTEGER | int]
+        mtime: _CField[FILETIME, FILETIME, FILETIME]
+        ctime: _CField[FILETIME, FILETIME, FILETIME]
+        atime: _CField[FILETIME, FILETIME, FILETIME]
+        grfMode: _CField[c_ulong, int, c_ulong | int]
+        grfLocksSupported: _CField[c_ulong, int, c_ulong | int]
+        clsid: _CField[GUID, GUID, GUID]
+        grfStateBits: _CField[c_ulong, int, c_ulong | int]
+        reserved: _CField[c_ulong, int, c_ulong | int]
+
+    def __ctypes_from_outparam__(self) -> "hints.Self":
+        # Copy every field, then replace the callee's `pwcsName`
+        # allocation with a ctypes-owned buffer and free the original.
+        # Clearing both fields first keeps a repeated conversion or a
+        # failed assignment from double-freeing or dangling.
+        result = type(self)()
+        memmove(byref(result), byref(self), sizeof(self))
+        value = self.pwcsName
+        name_ptr = cast_field(self, "pwcsName", c_void_p)
+        self.pwcsName = None
+        result.pwcsName = None
+        try:
+            result.pwcsName = value
+        finally:
+            _CoTaskMemFree(name_ptr)
+        return result
+
+
+STATSTG = tagSTATSTG
+
+
+class IStream(ISequentialStream):
+    """Read and write data to stream objects.
+
+    https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-istream
+    """
+
+    _iid_ = GUID("{0000000C-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+
+    if TYPE_CHECKING:  # commembers
+
+        def RemoteSeek(self, dlibMove: int, dwOrigin: int) -> int: ...
+        def SetSize(self, libNewSize: int) -> hints.Hresult: ...
+        def RemoteCopyTo(self, pstm: "IStream", cb: int) -> tuple[int, int]: ...
+        def Commit(self, grfCommitFlags: int) -> hints.Hresult: ...
+        def Revert(self) -> hints.Hresult: ...
+        def LockRegion(
+            self, libOffset: int, cb: int, dwLockType: int
+        ) -> hints.Hresult: ...
+        def UnlockRegion(
+            self, libOffset: int, cb: int, dwLockType: int
+        ) -> hints.Hresult: ...
+        def Stat(self, grfStatFlag: int) -> tagSTATSTG: ...
+        def Clone(self) -> "IStream": ...
+
+
+# Assigned after the class body because `RemoteCopyTo` and `Clone`
+# reference `IStream` itself. Method names and order match the
+# generated definition; `RemoteRead`/`RemoteWrite` are inherited.
+IStream._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "RemoteSeek",
+        (["in"], LARGE_INTEGER, "dlibMove"),
+        (["in"], c_ulong, "dwOrigin"),
+        (["out"], POINTER(ULARGE_INTEGER), "plibNewPosition"),
+    ),
+    COMMETHOD([], HRESULT, "SetSize", (["in"], ULARGE_INTEGER, "libNewSize")),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "RemoteCopyTo",
+        (["in"], POINTER(IStream), "pstm"),
+        (["in"], ULARGE_INTEGER, "cb"),
+        (["out"], POINTER(ULARGE_INTEGER), "pcbRead"),
+        (["out"], POINTER(ULARGE_INTEGER), "pcbWritten"),
+    ),
+    COMMETHOD([], HRESULT, "Commit", (["in"], c_ulong, "grfCommitFlags")),
+    COMMETHOD([], HRESULT, "Revert"),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "LockRegion",
+        (["in"], ULARGE_INTEGER, "libOffset"),
+        (["in"], ULARGE_INTEGER, "cb"),
+        (["in"], c_ulong, "dwLockType"),
+    ),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "UnlockRegion",
+        (["in"], ULARGE_INTEGER, "libOffset"),
+        (["in"], ULARGE_INTEGER, "cb"),
+        (["in"], c_ulong, "dwLockType"),
+    ),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Stat",
+        (["out"], POINTER(tagSTATSTG), "pstatstg"),
+        (["in"], c_ulong, "grfStatFlag"),
+    ),
+    COMMETHOD([], HRESULT, "Clone", (["out"], POINTER(POINTER(IStream)), "ppstm")),
+]
 
 
 # fmt: off
