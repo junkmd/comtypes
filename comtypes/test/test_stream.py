@@ -230,17 +230,15 @@ class Test_Stat(ut.TestCase):
 
 
 class Test_StaticDefinitions(ut.TestCase):
-    # The static definitions are opt-in: generated modules still carry
-    # their own classes until known-symbol registration (a later,
-    # y-level step). These tests pin the static classes against the
-    # generated ones they will eventually replace.
+    # Known-symbol registration: generated modules carry the static
+    # classes themselves.
     def test_istream_matches_generated(self):
         self.assertEqual(IStream._iid_, _GeneratedIStream._iid_)
         self.assertEqual(
             [method.name for method in IStream._methods_],
             [method.name for method in _GeneratedIStream._methods_],
         )
-        self.assertIsNot(IStream, _GeneratedIStream)
+        self.assertIs(IStream, _GeneratedIStream)
 
     def test_tagstatstg_layout_matches_generated(self):
         self.assertEqual(ctypes.sizeof(tagSTATSTG), ctypes.sizeof(_GeneratedTagSTATSTG))
@@ -254,7 +252,7 @@ class Test_StaticDefinitions(ut.TestCase):
                 for name, _ in _GeneratedTagSTATSTG._fields_
             ],
         )
-        self.assertIsNot(tagSTATSTG, _GeneratedTagSTATSTG)
+        self.assertIs(tagSTATSTG, _GeneratedTagSTATSTG)
 
     def test_stat_noname(self):
         with tempfile.TemporaryDirectory() as t:

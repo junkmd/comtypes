@@ -386,6 +386,7 @@ class DictPropertyBag(COMObject):
 # fmt: off
 __known_symbols__ = [
     "CLIPFORMAT", "DictPropertyBag", "IErrorLog", "IPersistFile",
+    "IPersistStorage", "IPersistStream",
     "IPersistPropertyBag", "IPersistPropertyBag2", "IPropertyBag",
     "IPropertyBag2", "tagPROPBAG2", "PROPBAG2_TYPE_DATA",
     "PROPBAG2_TYPE_MONIKER", "PROPBAG2_TYPE_OBJECT", "PROPBAG2_TYPE_STORAGE",

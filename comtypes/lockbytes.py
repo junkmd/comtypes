@@ -105,3 +105,6 @@ class ILockBytes(IUnknown):
             (["in"], c_ulong, "grfStatFlag"),
         ),
     ]
+
+
+__known_symbols__ = ["ILockBytes"]
