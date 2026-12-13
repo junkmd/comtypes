@@ -5,14 +5,20 @@ import tempfile
 import time
 import unittest
 from _ctypes import COMError
-from ctypes import HRESULT, POINTER, OleDLL, WinDLL, byref
-from ctypes.wintypes import DWORD, LPCWSTR, LPWSTR, MAX_PATH
+from ctypes import HRESULT, POINTER, OleDLL, WinDLL, byref, c_ubyte, sizeof
+from ctypes.wintypes import DWORD, LPCWSTR, LPWSTR, MAX_PATH, PWCHAR
 from pathlib import Path
 from typing import Optional
 
-from comtypes import GUID, IUnknown, hresult
+from comtypes import GUID, IUnknown, hresult, tagBIND_OPTS2
 from comtypes.client import CreateObject, GetModule
-from comtypes.persist import IPersistFile
+from comtypes.persist import (
+    STGM_CREATE,
+    STGM_DIRECT,
+    STGM_READWRITE,
+    STGM_SHARE_EXCLUSIVE,
+    IPersistFile,
+)
 from comtypes.test.monikers_helper import (
     LPCOLESTR,
     MK_E_CANTOPENFILE,
@@ -58,6 +64,7 @@ from comtypes.gen.MSVidCtlLib import (
     IEnumMoniker,
     IMoniker,
     IRunningObjectTable,
+    IStorage,
 )
 
 _kernel32 = WinDLL("kernel32")
@@ -146,6 +153,26 @@ def _create_rot() -> IRunningObjectTable:
     # The first parameter is reserved and must be 0.
     _GetRunningObjectTable(0, byref(rot))
     return rot  # type: ignore
+
+
+# STGM Constants for StgCreateDocfile (from comtypes.test.test_storage)
+STATFLAG_DEFAULT = 0
+
+RW_EXCLUSIVE = STGM_READWRITE | STGM_SHARE_EXCLUSIVE
+CREATE_TESTDOC = STGM_DIRECT | STGM_CREATE | RW_EXCLUSIVE
+
+
+_ole32 = OleDLL("ole32")
+
+_StgCreateDocfile = _ole32.StgCreateDocfile
+_StgCreateDocfile.argtypes = [PWCHAR, DWORD, DWORD, POINTER(POINTER(IStorage))]
+_StgCreateDocfile.restype = HRESULT
+
+
+def _create_docfile(mode: int, name: Optional[str] = None) -> IStorage:
+    stg = POINTER(IStorage)()
+    _StgCreateDocfile(name, mode, 0, byref(stg))
+    return stg  # type: ignore
 
 
 class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
@@ -610,6 +637,44 @@ class Test_RemoteBindToObject(unittest.TestCase):
                     str(tmpdir / "non-existent.lnk")
                 ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
             self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
+
+
+class Test_RemoteBindToStorage(unittest.TestCase):
+    def test_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmpdir = Path(t)
+            tmpfile = tmpdir / "test_storage.cfs"  # .cfs for compound file storage
+            orig_stg = _create_docfile(name=str(tmpfile), mode=CREATE_TESTDOC)
+            self.assertTrue(tmpfile.exists())  # Ensure the file exists
+            # Add some content to the storage to ensure it's not empty
+            orig_stm = orig_stg.CreateStream("TestStream", RW_EXCLUSIVE, 0, 0)
+            content = b"Hello, structured storage!"
+            pv = (c_ubyte * len(content)).from_buffer(bytearray(content))
+            orig_stm.RemoteWrite(pv, len(content))
+            orig_stm.Commit(0)
+            del orig_stm  # Release the stream
+            orig_stg.Commit(0)
+            del orig_stg  # Release to close the file and can be opened by the moniker.
+            # Create a file moniker for the temporary structured storage file
+            mon = _create_file_moniker(str(tmpfile))
+            bctx = _create_bctx()
+            bctx.RemoteSetBindOptions(
+                tagBIND_OPTS2(
+                    cbStruct=sizeof(tagBIND_OPTS2),
+                    grfMode=STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+                )
+            )
+            bound_stg: IStorage = mon.RemoteBindToStorage(
+                bctx, None, IStorage._iid_
+            ).QueryInterface(IStorage)
+            stat = bound_stg.Stat(STATFLAG_DEFAULT)
+            self.assertEqual(
+                os.path.normcase(os.path.normpath(str(tmpfile))),
+                os.path.normcase(os.path.normpath(stat.pwcsName)),
+            )
+            # Ensure added content in the storage.
+            bound_stg.DestroyElement("TestStream")
+            del bound_stg  # Explicitly release the COM object
 
 
 class Test_ParseDisplayName(unittest.TestCase):
