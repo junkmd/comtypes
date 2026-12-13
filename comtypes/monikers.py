@@ -44,6 +44,23 @@ class IEnumMoniker(IUnknown):
         def Reset(self) -> hints.Hresult: ...
         def Clone(self) -> "IEnumMoniker": ...
 
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> "IMoniker":
+        item, fetched = self.RemoteNext(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> "IMoniker":
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.RemoteNext(1)
+        if fetched:
+            return item
+        raise IndexError(index)
+
 
 class IRunningObjectTable(IUnknown):
     _case_insensitive_ = True
