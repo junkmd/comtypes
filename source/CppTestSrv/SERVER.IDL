@@ -157,6 +157,25 @@ interface IVariantErrorTest : IUnknown
 	HRESULT GetErrorCode([in] VARIANT value, [out, retval] LONG* errorCode);
 } ;
 
+// Interface IRotRegistrationTest
+// Test double for Running Object Table (ROT) registration.  Each instance
+// registers itself under the item moniker "!" + Name and as the active
+// object for its CLSID, like a running application instance does.  Two
+// instances of the coclass are distinguishable in the ROT by display name,
+// but not through GetActiveObject, which is keyed by CLSID only.
+[
+	object,
+	uuid(EC4BAA9F-3556-4424-8733-8EDE0839E84E),
+	oleautomation
+]
+interface IRotRegistrationTest : IUnknown
+{
+	[propget] HRESULT Name([out, retval] BSTR* result);
+	[propput] HRESULT Name([in] BSTR value);
+	HRESULT RegisterInRunningObjectTable();
+	HRESULT UnregisterFromRunningObjectTable();
+} ;
+
 // Interface IFixedPointNumberTest
 // Test interface for converting strings to VT_DECIMAL and VT_CY VARIANTs.
 [
@@ -676,5 +695,16 @@ library ComtypesCppTestSrvLib
 	coclass CoCArrayStructFieldTest
 	{
 		[default] interface ICArrayStructFieldTest ;
+	} ;
+
+	// CoRotRegistrationTest
+	// Component that registers itself in the Running Object Table.
+	[
+		uuid(3CF5E4A9-FA8C-4678-B2CF-AC92E0DFB69D),
+		helpstring("Comtypes component for Running Object Table registration tests.")
+	]
+	coclass CoRotRegistrationTest
+	{
+		[default] interface IRotRegistrationTest ;
 	} ;
 } ;

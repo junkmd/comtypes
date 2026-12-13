@@ -21,6 +21,7 @@
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
 #include "CoCArrayStructFieldTest.h"
+#include "CoRotRegistrationTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -123,6 +124,12 @@ CFactoryData g_FactoryDataArray[] =
 		L"Fixed-size array record test component",
 		L"Comtypes.CArrayStructFieldTest.1",
 		L"Comtypes.CArrayStructFieldTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoRotRegistrationTest, CRotRegistrationTest::CreateInstance,
+		L"Comtypes component for Running Object Table registration tests",
+		L"Comtypes.RotRegistrationTest.1",
+		L"Comtypes.RotRegistrationTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;
