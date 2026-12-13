@@ -82,6 +82,13 @@ class Test_GetModule(ut.TestCase):
     def test_msvidctl(self):
         with contextlib.redirect_stdout(None):  # suppress warnings
             mod = comtypes.client.GetModule("msvidctl.dll")
+        from comtypes.monikers import (
+            IBindCtx,
+            IEnumMoniker,
+            IEnumString,
+            IMoniker,
+            IRunningObjectTable,
+        )
         from comtypes.persist import IPersist, IPersistStream
         from comtypes.storage import IEnumSTATSTG, IStorage, tagRemSNB
         from comtypes.typeinfo import IRecordInfo
@@ -89,6 +96,11 @@ class Test_GetModule(ut.TestCase):
         self.assertIs(mod.IPersist, IPersist)
         self.assertIs(mod.IPersistStream, IPersistStream)
         self.assertIs(mod.IRecordInfo, IRecordInfo)
+        self.assertIs(mod.IEnumString, IEnumString)
+        self.assertIs(mod.IMoniker, IMoniker)
+        self.assertIs(mod.IRunningObjectTable, IRunningObjectTable)
+        self.assertIs(mod.IBindCtx, IBindCtx)
+        self.assertIs(mod.IEnumMoniker, IEnumMoniker)
         self.assertIs(mod.IEnumSTATSTG, IEnumSTATSTG)
         self.assertIs(mod.IStorage, IStorage)
         self.assertIs(mod.tagRemSNB, tagRemSNB)
@@ -138,6 +150,11 @@ class Test_KnownSymbols(ut.TestCase):
         import comtypes
 
         self._doit(comtypes)
+
+    def test_symbols_in_comtypes_monikers(self):
+        import comtypes.monikers
+
+        self._doit(comtypes.monikers)
 
     def test_symbols_in_comtypes_storage(self):
         import comtypes.storage
