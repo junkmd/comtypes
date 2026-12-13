@@ -6,11 +6,9 @@ explicitly to use them.  Creation functions (`OleGetClipboard`,
 `CreateDataAdviseHolder` and friends) are not part of this module
 yet: their public signatures are still to be discussed.
 
-`tagDVTARGETDEVICE` here is a separate class from the one in
-`comtypes.viewobject`; the two are unified when known-symbol
-registration lands.  This one follows the C layout
-(`BYTE tdData[1]`), the `viewobject` one declares `tdData` as a
-pointer.
+`comtypes.viewobject` re-exports `IAdviseSink` and
+`tagDVTARGETDEVICE` from here, so both modules share one class
+each.
 """
 
 from ctypes import (
