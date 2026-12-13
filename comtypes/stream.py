@@ -68,22 +68,19 @@ WSTRING = c_wchar_p
 
 
 class tagSTATSTG(Structure):
-    pass
-
-
-tagSTATSTG._fields_ = [
-    ("pwcsName", WSTRING),
-    ("type", c_ulong),
-    ("cbSize", _ULARGE_INTEGER),
-    ("mtime", _FILETIME),
-    ("ctime", _FILETIME),
-    ("atime", _FILETIME),
-    ("grfMode", c_ulong),
-    ("grfLocksSupported", c_ulong),
-    ("clsid", GUID),
-    ("grfStateBits", c_ulong),
-    ("reserved", c_ulong),
-]
+    _fields_ = [
+        ("pwcsName", WSTRING),
+        ("type", c_ulong),
+        ("cbSize", _ULARGE_INTEGER),
+        ("mtime", _FILETIME),
+        ("ctime", _FILETIME),
+        ("atime", _FILETIME),
+        ("grfMode", c_ulong),
+        ("grfLocksSupported", c_ulong),
+        ("clsid", GUID),
+        ("grfStateBits", c_ulong),
+        ("reserved", c_ulong),
+    ]
 
 
 class IStream(ISequentialStream):
