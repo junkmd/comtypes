@@ -1,4 +1,5 @@
 import ctypes
+import gc
 import os
 import tempfile
 import unittest
@@ -17,7 +18,13 @@ from comtypes.test.time_structs_helper import (
 )
 
 comtypes.client.GetModule("portabledeviceapi.dll")
-from comtypes.gen.PortableDeviceApiLib import WSTRING, IStorage, tagSTATSTG
+from comtypes.gen.PortableDeviceApiLib import (
+    WSTRING,
+    IEnumSTATSTG,
+    IStorage,
+    IStream,
+    tagSTATSTG,
+)
 
 STGTY_STORAGE = 1
 
@@ -38,6 +45,7 @@ STREAM_SEEK_SET = 0
 STG_E_PATHNOTFOUND = -2147287038
 STG_E_INVALIDFLAG = -2147286785
 STG_E_ACCESSDENIED = -2147287035  # 0x80030005
+STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
 
 _ole32 = OleDLL("ole32")
 
@@ -95,14 +103,18 @@ class Test_CreateStream(unittest.TestCase):
         # `DidAlloc` checks are skipped to avoid using a dangling pointer.
 
 
-# TODO: Auto-generated methods based on type info are remote-side and hard
-#       to call from the client.
-#       If a proper invocation method or workaround is found, testing
-#       becomes possible.
-#       See: https://github.com/enthought/comtypes/issues/607
-# class Test_RemoteOpenStream(unittest.TestCase):
-#     def test_RemoteOpenStream(self):
-#         pass
+class Test_RemoteOpenStream(unittest.TestCase):
+    # The generated `RemoteOpenStream` has the remote (MIDL) signature,
+    # with an extra `cbReserved1` argument. Calling it locally shifts
+    # every later argument by one slot, so the local implementation
+    # receives NULL for `ppstm` and fails, even for an existing stream.
+    # See: https://github.com/enthought/comtypes/issues/607
+    def test_remote_open_stream_fails_locally_with_invalid_pointer(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage.CreateStream("example", RW_EXCLUSIVE_CREATE, 0, 0)
+        with self.assertRaises(COMError) as cm:
+            storage.RemoteOpenStream("example", 0, None, RW_EXCLUSIVE, 0)
+        self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
 
 
 class Test_CreateStorage(unittest.TestCase):
@@ -161,14 +173,16 @@ class Test_Revert(unittest.TestCase):
         self.assertEqual(cm.exception.hresult, STG_E_PATHNOTFOUND)
 
 
-# TODO: Auto-generated methods based on type info are remote-side and hard
-#       to call from the client.
-#       If a proper invocation method or workaround is found, testing
-#       becomes possible.
-#       See: https://github.com/enthought/comtypes/issues/607
-# class Test_RemoteEnumElements(unittest.TestCase):
-#     def test_RemoteEnumElements(self):
-#         pass
+class Test_RemoteEnumElements(unittest.TestCase):
+    # Same remote-signature problem as `RemoteOpenStream`: the extra
+    # `cbReserved2` argument shifts the local call so `ppenum` is NULL.
+    # See: https://github.com/enthought/comtypes/issues/607
+    def test_remote_enum_elements_fails_locally_with_invalid_pointer(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        storage.CreateStorage("child", RW_EXCLUSIVE_TX, 0, 0)
+        with self.assertRaises(COMError) as cm:
+            storage.RemoteEnumElements(0, 0, None, 0)
+        self.assertEqual(cm.exception.hresult, STG_E_INVALIDPOINTER)
 
 
 class Test_DestroyElement(unittest.TestCase):
@@ -326,3 +340,157 @@ class Test_Stat(unittest.TestCase):
         self.assertIsNone(stat.pwcsName)
         # Verify other fields are still present.
         self.assertEqual(stat.type, STGTY_STORAGE)
+
+
+# Characterization of the generated definitions, recorded before static
+# `IStream`/`IStorage` definitions are introduced. These tests pin the
+# current, pre-fix behavior so the static definitions and the later
+# known-symbol registration can be checked against it. Where a test
+# records a defect, its comments say so; fixing the defect is
+# expected to replace the test, not to keep it.
+
+
+class Test_Stat_pwcsName(unittest.TestCase):
+    # Pre-fix behavior: the generated `tagSTATSTG` is a plain
+    # `Structure` with no freeing mechanism, so the CoTaskMem
+    # allocation in `pwcsName` is still allocated after the `STATSTG`
+    # value is discarded. The `DidAlloc(...) == 1` assertions above
+    # only observe the allocation while `stat` is alive; this test
+    # observes it after `del stat`. The allocation is freed by the
+    # test itself so this does not add a leak.
+    # When the static definition with automatic freeing replaces the
+    # generated one, this test is expected to be replaced by one
+    # asserting the allocation is gone.
+    def test_pwcsname_not_freed_when_stat_discarded(self):
+        storage = _create_docfile(mode=CREATE_TEMP_TESTDOC)
+        stat = storage.Stat(STATFLAG_DEFAULT)
+        name_ptr = _get_pwcsname(stat)
+        self.assertIsNotNone(name_ptr.value)
+        # Keep the raw address: `name_ptr` shares storage with the
+        # `stat` field, so it must not be read after `del stat`.
+        name_addr = ctypes.cast(name_ptr, ctypes.c_void_p).value
+        malloc = CoGetMalloc()
+        self.assertEqual(malloc.DidAlloc(name_addr), 1)
+        del stat
+        gc.collect()
+        try:
+            # Still allocated: nothing freed `pwcsName`.
+            self.assertEqual(malloc.DidAlloc(name_addr), 1)
+        finally:
+            malloc.Free(name_addr)
+
+
+class Test_GeneratedDefinitions(unittest.TestCase):
+    def test_ienumstatstg_method_names(self):
+        # The generated enumerator exposes `RemoteNext`, not `Next`.
+        self.assertEqual(
+            [method.name for method in IEnumSTATSTG._methods_],
+            ["RemoteNext", "Skip", "Reset", "Clone"],
+        )
+
+    def test_istorage_method_names(self):
+        self.assertEqual(
+            [method.name for method in IStorage._methods_],
+            [
+                "CreateStream",
+                "RemoteOpenStream",
+                "CreateStorage",
+                "OpenStorage",
+                "RemoteCopyTo",
+                "MoveElementTo",
+                "Commit",
+                "Revert",
+                "RemoteEnumElements",
+                "DestroyElement",
+                "RenameElement",
+                "SetElementTimes",
+                "SetClass",
+                "SetStateBits",
+                "Stat",
+            ],
+        )
+
+    def test_istream_method_names(self):
+        # Own methods only; `RemoteRead`/`RemoteWrite` are inherited
+        # from `ISequentialStream`.
+        self.assertEqual(
+            [method.name for method in IStream._methods_],
+            [
+                "RemoteSeek",
+                "SetSize",
+                "RemoteCopyTo",
+                "Commit",
+                "Revert",
+                "LockRegion",
+                "UnlockRegion",
+                "Stat",
+                "Clone",
+            ],
+        )
+
+    def test_case_insensitive(self):
+        # Generated interfaces accept case-insensitive method access;
+        # static definitions default to `False`, so this difference
+        # must be resolved or announced before known-symbol
+        # registration replaces the generated classes.
+        for interface in (IStream, IStorage, IEnumSTATSTG):
+            with self.subTest(interface=interface.__name__):
+                self.assertTrue(interface._case_insensitive_)
+
+    def test_tagstatstg_layout(self):
+        self.assertEqual(
+            [name for name, _ in tagSTATSTG._fields_],
+            [
+                "pwcsName",
+                "type",
+                "cbSize",
+                "mtime",
+                "ctime",
+                "atime",
+                "grfMode",
+                "grfLocksSupported",
+                "clsid",
+                "grfStateBits",
+                "reserved",
+            ],
+        )
+        # Native `STATSTG` layout per pointer size.
+        expected = {
+            8: (
+                80,
+                {
+                    "pwcsName": 0,
+                    "type": 8,
+                    "cbSize": 16,
+                    "mtime": 24,
+                    "ctime": 32,
+                    "atime": 40,
+                    "grfMode": 48,
+                    "grfLocksSupported": 52,
+                    "clsid": 56,
+                    "grfStateBits": 72,
+                    "reserved": 76,
+                },
+            ),
+            4: (
+                72,
+                {
+                    "pwcsName": 0,
+                    "type": 4,
+                    "cbSize": 8,
+                    "mtime": 16,
+                    "ctime": 24,
+                    "atime": 32,
+                    "grfMode": 40,
+                    "grfLocksSupported": 44,
+                    "clsid": 48,
+                    "grfStateBits": 64,
+                    "reserved": 68,
+                },
+            ),
+        }[ctypes.sizeof(ctypes.c_void_p)]
+        expected_size, expected_offsets = expected
+        self.assertEqual(ctypes.sizeof(tagSTATSTG), expected_size)
+        for name, offset in expected_offsets.items():
+            with self.subTest(field=name):
+                self.assertEqual(getattr(tagSTATSTG, name).offset, offset)
