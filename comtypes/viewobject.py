@@ -1,4 +1,3 @@
-# XXX need to find out what the share from comtypes.dataobject.
 from ctypes import (
     HRESULT,
     POINTER,
@@ -14,6 +13,7 @@ from ctypes import (
 from ctypes.wintypes import _RECTL, HDC, SIZEL, tagPOINT, tagRECT
 
 from comtypes import COMMETHOD, GUID, IUnknown
+from comtypes.dataobject import IAdviseSink, tagDVTARGETDEVICE
 
 X64_PYTHON = sizeof(POINTER(c_int)) * 8 == 64
 
@@ -47,25 +47,6 @@ else:
 assert alignment(tagLOGPALETTE) == 2, alignment(tagLOGPALETTE)
 
 
-class tagDVTARGETDEVICE(Structure):
-    _fields_ = [
-        ("tdSize", c_ulong),
-        ("tdDriverNameOffset", c_ushort),
-        ("tdDeviceNameOffset", c_ushort),
-        ("tdPortNameOffset", c_ushort),
-        ("tdExtDevmodeOffset", c_ushort),
-        ("tdData", POINTER(c_ubyte)),
-    ]
-
-
-if X64_PYTHON:
-    assert sizeof(tagDVTARGETDEVICE) == 24, sizeof(tagDVTARGETDEVICE)
-    assert alignment(tagDVTARGETDEVICE) == 8, alignment(tagDVTARGETDEVICE)
-else:
-    assert sizeof(tagDVTARGETDEVICE) == 16, sizeof(tagDVTARGETDEVICE)
-    assert alignment(tagDVTARGETDEVICE) == 4, alignment(tagDVTARGETDEVICE)
-
-
 class tagExtentInfo(Structure):
     _fields_ = [
         ("cb", c_ulong),
@@ -89,8 +70,6 @@ PALETTEENTRY = tagPALETTEENTRY
 LOGPALETTE = tagLOGPALETTE
 DVTARGETDEVICE = tagDVTARGETDEVICE
 DVEXTENTINFO = tagExtentInfo
-
-IAdviseSink = IUnknown  # fake the interface
 
 
 class IViewObject(IUnknown):

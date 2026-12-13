@@ -215,9 +215,6 @@ class Test_IAdviseSink(unittest.TestCase):
         self.assertTrue(all(event == ("OnDataChange",) for event in fired_events))
 
     def test_OnViewChange(self):
-        # `IViewObject.SetAdvise` still takes the `viewobject`
-        # module's fake `IAdviseSink` (`IUnknown`); the static sink
-        # is accepted through it.
         ink_edit = comtypes.client.CreateObject(
             inkedlib.InkEdit, interface=inkedlib.IInkEdit
         )
