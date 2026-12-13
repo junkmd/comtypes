@@ -417,6 +417,52 @@ class Test_Constants(ut.TestCase):
         self.assertIs(msvid.IMoniker, monikers.IMoniker)
         self.assertIs(msvid.IRunningObjectTable, monikers.IRunningObjectTable)
 
+    def test_known_dataobject_oleobject_symbols(self):
+        # Data-object/OLE interfaces and structures are known
+        # symbols: generated modules carry the static classes
+        # themselves.  Aliases are registered too, as with
+        # `STATSTG`, since a type library may carry either name.
+        from comtypes import dataobject, oleobject
+        from comtypes.client._generate import _get_known_namespaces
+
+        symbols, interfaces = _get_known_namespaces()
+        for name in (
+            "DVTARGETDEVICE",
+            "FORMATETC",
+            "IAdviseSink",
+            "IDataAdviseHolder",
+            "IDataObject",
+            "IEnumFORMATETC",
+            "IEnumSTATDATA",
+            "STATDATA",
+            "STGMEDIUM",
+            "tagDVTARGETDEVICE",
+            "tagFORMATETC",
+            "tagSTATDATA",
+            "tagSTGMEDIUM",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name], "comtypes.dataobject")
+        for name in (
+            "IEnumOLEVERB",
+            "IEnumUnknown",
+            "IOleAdviseHolder",
+            "IOleClientSite",
+            "IOleContainer",
+            "IOleObject",
+            "IParseDisplayName",
+            "OLEVERB",
+            "tagOLEVERB",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name], "comtypes.oleobject")
+        # None of these names appear in the type libraries used by
+        # this test module (`mshtml.tlb` included), so registration
+        # is pinned by the known-namespaces mapping above, as with
+        # `IPersistStorage`.
+        self.assertIs(dataobject.IAdviseSink._case_insensitive_, False)
+        self.assertIs(oleobject.IOleObject._case_insensitive_, False)
+
     def test_enum_base_classes(self):
         """Test that enums with negative values are generated as IntEnum,
         and enums with only non-negative values are generated as IntFlag."""

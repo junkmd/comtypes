@@ -1,10 +1,8 @@
-"""Opt-in static definitions for OLE data transfer.
+"""Static definitions for OLE data transfer.
 
-These definitions are not registered as known symbols yet, so
-generated modules keep their own classes; import from here
-explicitly to use them.  Creation functions (`OleGetClipboard`,
-`CreateDataAdviseHolder` and friends) are not part of this module
-yet: their public signatures are still to be discussed.
+Creation functions (`OleGetClipboard`, `CreateDataAdviseHolder`
+and friends) are not part of this module yet: their public
+signatures are still to be discussed.
 
 `comtypes.viewobject` re-exports `IAdviseSink` and
 `tagDVTARGETDEVICE` from here, so both modules share one class
@@ -619,3 +617,20 @@ CF_PRIVATEFIRST = 0x0200
 CF_PRIVATELAST = 0x02FF
 CF_GDIOBJFIRST = 0x0300
 CF_GDIOBJLAST = 0x03FF
+
+
+__known_symbols__ = [
+    "DVTARGETDEVICE",
+    "FORMATETC",
+    "IAdviseSink",
+    "IDataAdviseHolder",
+    "IDataObject",
+    "IEnumFORMATETC",
+    "IEnumSTATDATA",
+    "STATDATA",
+    "STGMEDIUM",
+    "tagDVTARGETDEVICE",
+    "tagFORMATETC",
+    "tagSTATDATA",
+    "tagSTGMEDIUM",
+]
