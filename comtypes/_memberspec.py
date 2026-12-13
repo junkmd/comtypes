@@ -6,7 +6,7 @@ import comtypes
 
 if TYPE_CHECKING:
     from _ctypes import _PyCSimpleType
-    from ctypes import _CArgObject, _CDataType
+    from ctypes import _CArgObject, _CDataType, _CFunctionType
 
     from comtypes import hints  # type: ignore
 else:
@@ -560,6 +560,31 @@ class DispPropertyGenerator(PropertyGenerator):
         return m.name, None, len(m.argspec) - 1
 
 
+def create_com_method_callers(
+    vtable_index: int, m: _ComMemberSpec, iid: "comtypes.GUID | None"
+) -> "tuple[_CFunctionType, Callable[..., Any]]":
+    """Returns low and high level foreign functions that call a COM method.
+
+    Extracted from `ComMemberGenerator.add` so a caller can bind an
+    additional signature (e.g. a local variant of a remote-signature
+    method) to an existing vtable slot.
+    """
+    proto = ctypes.WINFUNCTYPE(m.restype, *m.argtypes)
+    # a low level unbound method calling the com method.
+    # attach it with a private name (__com_AddRef, for example),
+    # so that custom method implementations can call it.
+    raw_func = proto(vtable_index, m.name, None, iid)  # low level
+    func = proto(vtable_index, m.name, m.paramflags, iid)  # high level
+    # This is a workaround. See `_fix_inout_args` docstring and comments.
+    if m.paramflags:
+        dirflags = [(p[0] & (PARAMFLAG_FIN | PARAMFLAG_FOUT)) for p in m.paramflags]
+        if (PARAMFLAG_FIN | PARAMFLAG_FOUT) in dirflags:
+            func = _fix_inout_args(func, m.argtypes, m.paramflags)
+    func.__doc__ = m.doc
+    func.__name__ = m.name  # for pyhelp
+    return raw_func, func
+
+
 class ComMemberGenerator:
     def __init__(self, cls_name: str, vtbl_offset: int, iid: "comtypes.GUID") -> None:
         self._vtbl_offset = vtbl_offset
@@ -570,33 +595,16 @@ class ComMemberGenerator:
         self._member_index = 0
 
     def add(self, m: _ComMemberSpec) -> None:
-        proto = ctypes.WINFUNCTYPE(m.restype, *m.argtypes)
-        # a low level unbound method calling the com method.
-        # attach it with a private name (__com_AddRef, for example),
-        # so that custom method implementations can call it.
         vidx = self._member_index + self._vtbl_offset
         # If the method returns a HRESULT, we pass the interface iid,
         # so that we can request error info for the interface.
         iid = self._iid if m.restype == ctypes.HRESULT else None
-        raw_func = proto(vidx, m.name, None, iid)  # low level
-        func = self._fix_args(m, proto(vidx, m.name, m.paramflags, iid))  # high level
-        func.__doc__ = m.doc
-        func.__name__ = m.name  # for pyhelp
+        raw_func, func = create_com_method_callers(vidx, m, iid)
         is_prop = m.is_prop()
         if is_prop:
             self._props.add(m, func)
         self._mths.append((m.name, func, raw_func, is_prop))
         self._member_index += 1
-
-    def _fix_args(
-        self, m: _ComMemberSpec, func: Callable[..., Any]
-    ) -> Callable[..., Any]:
-        """This is a workaround. See `_fix_inout_args` docstring and comments."""
-        if m.paramflags:
-            dirflags = [(p[0] & (PARAMFLAG_FIN | PARAMFLAG_FOUT)) for p in m.paramflags]
-            if (PARAMFLAG_FIN | PARAMFLAG_FOUT) in dirflags:
-                return _fix_inout_args(func, m.argtypes, m.paramflags)
-        return func
 
     def methods(self):
         return iter(self._mths)
