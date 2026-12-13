@@ -152,14 +152,28 @@ class IMoniker(IPersistStream):
             self, pmkRight: hints.Incomplete, fOnlyIfNotGeneric: hints.Incomplete
         ) -> "IMoniker": ...
         def Enum(self, fForward: hints.Incomplete) -> "IEnumMoniker": ...
-        def IsEqual(self, pmkOtherMoniker: hints.Incomplete) -> hints.Hresult: ...
+        def IsEqual(self, pmkOtherMoniker: hints.Incomplete) -> hints.Hresult:
+            """Determines whether this moniker is identical to the specified moniker.
+
+            Returns S_OK to indicate that the two monikers are identical. Otherwise,
+            returns S_FALSE.
+            """
+            ...
+
         def Hash(self) -> hints.Incomplete: ...
         def IsRunning(
             self,
             pbc: hints.Incomplete,
             pmkToLeft: hints.Incomplete,
             pmkNewlyRunning: hints.Incomplete,
-        ) -> hints.Hresult: ...
+        ) -> hints.Hresult:
+            """Determines whether the object identified by this moniker is currently
+            loaded and running.
+
+            Returns S_OK to indicate that the moniker is running.
+            """
+            ...
+
         def GetTimeOfLastChange(
             self, pbc: hints.Incomplete, pmkToLeft: hints.Incomplete
         ) -> hints.Incomplete: ...
