@@ -83,10 +83,14 @@ class Test_GetModule(ut.TestCase):
         with contextlib.redirect_stdout(None):  # suppress warnings
             mod = comtypes.client.GetModule("msvidctl.dll")
         from comtypes.persist import IPersist
+        from comtypes.storage import IEnumSTATSTG, IStorage, tagRemSNB
         from comtypes.typeinfo import IRecordInfo
 
         self.assertIs(mod.IPersist, IPersist)
         self.assertIs(mod.IRecordInfo, IRecordInfo)
+        self.assertIs(mod.IEnumSTATSTG, IEnumSTATSTG)
+        self.assertIs(mod.IStorage, IStorage)
+        self.assertIs(mod.tagRemSNB, tagRemSNB)
 
     def test_no_replacing_Patch_namespace(self):
         # NOTE: An object named `Patch` is defined in some dll.
@@ -133,6 +137,11 @@ class Test_KnownSymbols(ut.TestCase):
         import comtypes
 
         self._doit(comtypes)
+
+    def test_symbols_in_comtypes_storage(self):
+        import comtypes.storage
+
+        self._doit(comtypes.storage)
 
     def test_symbols_in_comtypes_stream(self):
         import comtypes.stream

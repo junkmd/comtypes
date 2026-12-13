@@ -8,16 +8,13 @@ from ctypes.wintypes import DWORD, FILETIME, PWCHAR
 from pathlib import Path
 
 import comtypes
-import comtypes.client
 from comtypes.malloc import CoGetMalloc
+from comtypes.storage import WSTRING, IStorage, tagSTATSTG
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
     SystemTimeToFileTime,
 )
-
-comtypes.client.GetModule("portabledeviceapi.dll")
-from comtypes.gen.PortableDeviceApiLib import WSTRING, IStorage, tagSTATSTG
 
 STGTY_STORAGE = 1
 
