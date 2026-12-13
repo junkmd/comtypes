@@ -1,6 +1,6 @@
 from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_ushort, c_wchar_p
 from ctypes.wintypes import _FILETIME
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 from comtypes import COMMETHOD, GUID, IUnknown, instancemethod
 from comtypes._memberspec import create_com_method_callers
@@ -73,7 +73,10 @@ _, _EnumElementsHighLevelCaller = create_com_method_callers(
 
 
 class IStorage(IUnknown):
-    _case_insensitive_ = True
+    """The interface that supports the creation and management of structured
+    storage objects.
+    """
+
     _iid_ = IID_IStorage
     _idlflags_ = []
 
@@ -93,7 +96,14 @@ class IStorage(IUnknown):
             reserved1: hints.Incomplete,
             grfMode: hints.Incomplete,
             reserved2: hints.Incomplete,
-        ) -> "IStream": ...
+        ) -> NoReturn: ...
+        def OpenStream(
+            self,
+            pwcsName: str,
+            reserved1: Literal[None],
+            grfMode: int,
+            reserved2: Literal[0],
+        ) -> IStream: ...
         def CreateStorage(
             self,
             pwcsName: hints.Incomplete,
@@ -131,7 +141,10 @@ class IStorage(IUnknown):
             cbReserved2: hints.Incomplete,
             reserved2: hints.Incomplete,
             reserved3: hints.Incomplete,
-        ) -> "IEnumSTATSTG": ...
+        ) -> NoReturn: ...
+        def EnumElements(
+            self, reserved1: Literal[0], reserved2: Literal[None], reserved3: Literal[0]
+        ) -> IEnumSTATSTG: ...
         def DestroyElement(self, pwcsName: hints.Incomplete) -> hints.Hresult: ...
         def RenameElement(
             self, pwcsOldName: hints.Incomplete, pwcsNewName: hints.Incomplete
