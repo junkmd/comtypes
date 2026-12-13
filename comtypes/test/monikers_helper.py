@@ -66,6 +66,12 @@ _GetRunningObjectTable = _ole32.GetRunningObjectTable
 _GetRunningObjectTable.argtypes = [DWORD, POINTER(POINTER(IUnknown))]
 _GetRunningObjectTable.restype = HRESULT
 
+# MKRREDUCE constants for IMoniker.Reduce
+MKRREDUCE_ALL = 0
+MKRREDUCE_THROUGHUSER = 65536
+MKRREDUCE_TOUSER = 131072
+MKRREDUCE_ONE = 196608
+
 # Common COM Errors from Moniker/Binding Context operations
 MK_E_NOINVERSE = -2147221012  # 0x800401EC
 MK_E_NEEDGENERIC = -2147221022  # 0x800401E2

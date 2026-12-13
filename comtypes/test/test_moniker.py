@@ -17,6 +17,10 @@ from comtypes.test.monikers_helper import (
     MK_E_NEEDGENERIC,
     MK_E_NOINVERSE,
     MK_E_SYNTAX,
+    MKRREDUCE_ALL,
+    MKRREDUCE_ONE,
+    MKRREDUCE_THROUGHUSER,
+    MKRREDUCE_TOUSER,
     MKSYS_ANTIMONIKER,
     MKSYS_CLASSMONIKER,
     MKSYS_FILEMONIKER,
@@ -587,3 +591,33 @@ class Test_RemoteBindToObject(unittest.TestCase):
                     str(tmpdir / "non-existent.lnk")
                 ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
             self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
+
+
+class Test_Reduce(unittest.TestCase):
+    def test_file(self):
+        bctx = _create_bctx()
+        with tempfile.TemporaryDirectory() as t:
+            tmpdir = Path(t)
+            tmpfile = tmpdir / "testfile.txt"
+            tmpfile.touch()
+            # NOTE: Differences for `dwReduceHowFar` are not yet covered.
+            for how_far in [
+                MKRREDUCE_ALL,
+                MKRREDUCE_ONE,
+                MKRREDUCE_THROUGHUSER,
+                MKRREDUCE_TOUSER,
+            ]:
+                with self.subTest(how_far=how_far):
+                    file_mon = _create_file_moniker(str(tmpfile))
+                    reduced_mon, mon_left_out = file_mon.Reduce(
+                        bctx, how_far, POINTER(IMoniker)()
+                    )
+                    # Verify that reduced_mon is NULL for a simple file moniker
+                    self.assertFalse(reduced_mon)
+                    # Verify that mon_left_out is a FileMoniker, as observed
+                    self.assertIsInstance(mon_left_out, IMoniker)
+                    self.assertEqual(mon_left_out.GetClassID(), CLSID_FileMoniker)
+                    self.assertEqual(
+                        mon_left_out.GetDisplayName(bctx, None),
+                        file_mon.GetDisplayName(bctx, None),
+                    )
