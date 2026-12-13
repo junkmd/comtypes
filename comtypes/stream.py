@@ -68,6 +68,10 @@ WSTRING = c_wchar_p
 
 
 class tagSTATSTG(Structure):
+    """The STATSTG structure contains statistical data about an open storage,
+    stream, or byte-array object.
+    """
+
     _fields_ = [
         ("pwcsName", WSTRING),
         ("type", c_ulong),
