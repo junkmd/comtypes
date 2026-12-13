@@ -6,6 +6,7 @@
   IPropertyBag2
   IPersistPropertyBag2
   IPersistStream
+  IPersistStorage
 
 The 'DictPropertyBag' class is a class implementing the IPropertyBag
 interface, useful in client code.
@@ -27,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 from comtypes import COMMETHOD, GUID, IPersist, IUnknown
 from comtypes.automation import VARIANT, tagEXCEPINFO
 from comtypes.malloc import _CoTaskMemFree
+from comtypes.storage import IStorage
 from comtypes.stream import IStream
 
 if TYPE_CHECKING:
@@ -282,6 +284,35 @@ class IPersistFile(IPersist):
         def SaveCompleted(self, pszFileName: str) -> hints.Hresult: ...
 
 
+class IPersistStorage(IPersist):
+    _iid_ = GUID("{0000010A-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+
+    if TYPE_CHECKING:  # commembers
+
+        def IsDirty(self) -> hints.Hresult: ...
+        def InitNew(self, pstg: IStorage) -> hints.Hresult: ...
+        def Load(self, pstg: IStorage) -> hints.Hresult: ...
+        def Save(self, pstg: IStorage, fSameAsLoad: bool) -> hints.Hresult: ...
+        def SaveCompleted(self, pstgNew: IStorage | None) -> hints.Hresult: ...
+        def HandsOffStorage(self) -> hints.Hresult: ...
+
+    _methods_ = [
+        COMMETHOD([], HRESULT, "IsDirty"),
+        COMMETHOD([], HRESULT, "InitNew", (["in"], POINTER(IStorage), "pstg")),
+        COMMETHOD([], HRESULT, "Load", (["in"], POINTER(IStorage), "pstg")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Save",
+            (["in"], POINTER(IStorage), "pstg"),
+            (["in"], BOOL, "fSameAsLoad"),
+        ),
+        COMMETHOD([], HRESULT, "SaveCompleted", (["in"], POINTER(IStorage), "pstgNew")),
+        COMMETHOD([], HRESULT, "HandsOffStorage"),
+    ]
+
+
 class IPersistStream(IPersist):
     _iid_ = GUID("{00000109-0000-0000-C000-000000000046}")
     _idlflags_ = []
@@ -350,7 +381,7 @@ class DictPropertyBag(COMObject):
 # fmt: off
 __known_symbols__ = [
     "CLIPFORMAT", "DictPropertyBag", "IErrorLog", "IPersistFile",
-    "IPersistPropertyBag", "IPersistPropertyBag2", "IPersistStream",
+    "IPersistPropertyBag", "IPersistPropertyBag2", "IPersistStorage", "IPersistStream",
     "IPropertyBag", "IPropertyBag2", "tagPROPBAG2", "PROPBAG2_TYPE_DATA",
     "PROPBAG2_TYPE_MONIKER", "PROPBAG2_TYPE_OBJECT", "PROPBAG2_TYPE_STORAGE",
     "PROPBAG2_TYPE_STREAM", "PROPBAG2_TYPE_UNDEFINED", "PROPBAG2_TYPE_URL",
