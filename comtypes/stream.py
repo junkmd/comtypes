@@ -87,6 +87,9 @@ class tagSTATSTG(Structure):
     ]
 
 
+STATSTG = tagSTATSTG
+
+
 class IStream(ISequentialStream):
     """The IStream interface lets you read and write data to stream objects.
     Stream objects contain the data in a structured storage object, where storages
@@ -165,6 +168,6 @@ IStream._methods_ = [
 
 # fmt: off
 __known_symbols__ = [
-    'ISequentialStream', 'IStream', 'tagSTATSTG'
+    'ISequentialStream', 'IStream', 'tagSTATSTG', 'STATSTG',
 ]
 # fmt: on
