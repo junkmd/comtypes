@@ -5,17 +5,29 @@ import tempfile
 import time
 import unittest
 from _ctypes import COMError
-from ctypes import POINTER, WinDLL, byref
+from ctypes import HRESULT, POINTER, OleDLL, WinDLL, byref, c_ubyte, sizeof
 from ctypes.wintypes import DWORD, LPCWSTR, LPWSTR, MAX_PATH
 from pathlib import Path
 
-from comtypes import GUID, IUnknown, hresult
+from comtypes import GUID, IUnknown, hresult, tagBIND_OPTS2
 from comtypes.client import CreateObject, GetModule
-from comtypes.persist import IPersistFile
+from comtypes.persist import (
+    STGM_CREATE,
+    STGM_DIRECT,
+    STGM_READWRITE,
+    STGM_SHARE_EXCLUSIVE,
+    IPersistFile,
+)
 from comtypes.test.monikers_helper import (
+    LPCOLESTR,
+    MK_E_CANTOPENFILE,
     MK_E_NEEDGENERIC,
     MK_E_NOINVERSE,
     MK_E_SYNTAX,
+    MKRREDUCE_ALL,
+    MKRREDUCE_ONE,
+    MKRREDUCE_THROUGHUSER,
+    MKRREDUCE_TOUSER,
     MKSYS_ANTIMONIKER,
     MKSYS_CLASSMONIKER,
     MKSYS_FILEMONIKER,
@@ -40,11 +52,13 @@ from comtypes.test.monikers_helper import (
     _CreateObjrefMoniker,
     _CreatePointerMoniker,
     _GetRunningObjectTable,
+    _MkParseDisplayName,
 )
 from comtypes.test.time_structs_helper import CompareFileTime
 
 with contextlib.redirect_stdout(None):  # suppress warnings
     GetModule("msvidctl.dll")
+    GetModule("portabledeviceapi.dll")
 from comtypes.gen import MSVidCtlLib as msvidctl
 from comtypes.gen.MSVidCtlLib import (
     IBindCtx,
@@ -52,6 +66,27 @@ from comtypes.gen.MSVidCtlLib import (
     IMoniker,
     IRunningObjectTable,
 )
+from comtypes.gen.PortableDeviceApiLib import IStorage
+
+_urlmon = OleDLL("urlmon")
+
+_CreateURLMoniker = _urlmon.CreateURLMoniker
+_CreateURLMoniker.argtypes = [
+    POINTER(IUnknown),  # pMkCtx (can be NULL)
+    LPCOLESTR,  # szURL
+    POINTER(POINTER(IUnknown)),  # ppmk
+]
+_CreateURLMoniker.restype = HRESULT
+
+_ole32 = OleDLL("ole32")
+
+_StgCreateDocfile = _ole32.StgCreateDocfile
+_StgCreateDocfile.argtypes = [LPCOLESTR, DWORD, DWORD, POINTER(POINTER(IStorage))]
+_StgCreateDocfile.restype = HRESULT
+
+STATFLAG_NONAME = 1
+RW_EXCLUSIVE = STGM_READWRITE | STGM_SHARE_EXCLUSIVE
+CREATE_TESTDOC = STGM_DIRECT | STGM_CREATE | RW_EXCLUSIVE
 
 _kernel32 = WinDLL("kernel32")
 
@@ -122,6 +157,26 @@ def _create_rot() -> IRunningObjectTable:
     # The first parameter is reserved and must be 0.
     _GetRunningObjectTable(0, byref(rot))
     return rot  # type: ignore
+
+
+def _create_url_moniker(url: str) -> IMoniker:
+    mon = POINTER(IMoniker)()
+    # pMkCtx can be NULL for CreateURLMoniker.
+    _CreateURLMoniker(None, url, byref(mon))
+    return mon  # type: ignore
+
+
+def _mk_parse_display_name(bctx: IBindCtx, name: str) -> tuple[int, IMoniker]:
+    eaten = DWORD()
+    mon = POINTER(IMoniker)()
+    _MkParseDisplayName(bctx, name, byref(eaten), byref(mon))
+    return eaten.value, mon  # type: ignore
+
+
+def _create_docfile(name: str) -> IStorage:
+    stg = POINTER(IStorage)()
+    _StgCreateDocfile(name, CREATE_TESTDOC, 0, byref(stg))
+    return stg  # type: ignore
 
 
 class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
@@ -581,3 +636,245 @@ class Test_RemoteBindToObject(unittest.TestCase):
                     os.path.normpath(_get_long_path_name(pf.GetCurFile()))
                 ),
             )
+
+
+# Characterization of the generated definitions, recorded before static
+# moniker/ROT definitions are introduced. These tests pin the current
+# behavior of the generated `MSVidCtlLib` definitions and of the moniker
+# implementations behind them, so the static definitions and the later
+# known-symbol registration can be checked against it.
+
+
+class Test_Enum_RemoteNext_Characterization(unittest.TestCase):
+    # The generated `IEnumMoniker` exposes `RemoteNext`, and no
+    # `__iter__`/`__next__`/`__getitem__` is generated for it because
+    # the enumerator detection looks for a method named `Next`.
+    def test_remote_next_reset_skip_and_end(self):
+        item_id1 = str(GUID.create_new())
+        item_id2 = str(GUID.create_new())
+        comp_mon = _create_generic_composite(
+            _create_item_moniker("!", item_id1),
+            _create_item_moniker("!", item_id2),
+        )
+        enum_moniker = comp_mon.Enum(True)
+        bctx = _create_bctx()
+        enum_moniker.Reset()
+        mon1, fetched1 = enum_moniker.RemoteNext(1)
+        self.assertTrue(fetched1)
+        self.assertEqual(mon1.GetDisplayName(bctx, None), f"!{item_id1}")
+        enum_moniker.Reset()
+        enum_moniker.Skip(1)
+        mon2, fetched2 = enum_moniker.RemoteNext(1)
+        self.assertTrue(fetched2)
+        self.assertEqual(mon2.GetDisplayName(bctx, None), f"!{item_id2}")
+        mon3, fetched3 = enum_moniker.RemoteNext(1)
+        self.assertFalse(mon3)
+        self.assertFalse(fetched3)
+
+
+class Test_RemoteBindToObject_Error_Characterization(unittest.TestCase):
+    def test_nonexistent_file_raises_cantopenfile(self):
+        bctx = _create_bctx()
+        with tempfile.TemporaryDirectory() as t:
+            mon = _create_file_moniker(str(Path(t) / "non-existent.lnk"))
+            with self.assertRaises(COMError) as cm:
+                mon.RemoteBindToObject(bctx, None, IPersistFile._iid_)
+            self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
+
+
+class Test_RemoteBindToStorage_Characterization(unittest.TestCase):
+    def test_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmpfile = Path(t) / "test_storage.cfs"
+            orig_stg = _create_docfile(str(tmpfile))
+            orig_stm = orig_stg.CreateStream("TestStream", RW_EXCLUSIVE, 0, 0)
+            content = b"Hello, structured storage!"
+            pv = (c_ubyte * len(content)).from_buffer(bytearray(content))
+            orig_stm.RemoteWrite(pv, len(content))
+            orig_stm.Commit(0)
+            del orig_stm
+            orig_stg.Commit(0)
+            del orig_stg
+            mon = _create_file_moniker(str(tmpfile))
+            bctx = _create_bctx()
+            bctx.RemoteSetBindOptions(
+                tagBIND_OPTS2(
+                    cbStruct=sizeof(tagBIND_OPTS2),
+                    grfMode=STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+                )
+            )
+            bound_stg = mon.RemoteBindToStorage(
+                bctx, None, IStorage._iid_
+            ).QueryInterface(IStorage)
+            # `STATFLAG_NONAME` keeps this test from taking ownership
+            # of a `pwcsName` allocation it would have to free.
+            stat = bound_stg.Stat(STATFLAG_NONAME)
+            self.assertIsNone(stat.pwcsName)
+            # The element created above is visible through the bound
+            # storage, which proves the binding reached the file.
+            bound_stg.DestroyElement("TestStream")
+            del bound_stg
+
+
+class Test_ParseDisplayName_Characterization(unittest.TestCase):
+    def test_url(self):
+        bctx = _create_bctx()
+        baseurl = "http://example.com"
+        basemon = _create_url_moniker(baseurl)
+        relpath = "/test/page.html"
+        eaten, parsed = basemon.ParseDisplayName(bctx, None, relpath)
+        self.assertEqual(eaten, len(relpath))
+        self.assertEqual(parsed.GetDisplayName(bctx, None), f"{baseurl}{relpath}")
+
+    def test_file_via_mk_parse_display_name(self):
+        with tempfile.NamedTemporaryFile() as f:
+            tmpfile = Path(f.name)
+            mon = _create_file_moniker(str(tmpfile))
+            bctx = _create_bctx()
+            display_name = mon.GetDisplayName(bctx, None)
+            eaten, parsed_mon = _mk_parse_display_name(bctx, display_name)
+            # `pchEaten` counts the display name as given, which may
+            # differ in length from `str(tmpfile)` when the temporary
+            # path contains 8.3 short components.
+            self.assertEqual(eaten, len(display_name))
+            self.assertEqual(
+                os.path.normcase(
+                    os.path.normpath(
+                        _get_long_path_name(mon.GetDisplayName(bctx, None))
+                    )
+                ),
+                os.path.normcase(
+                    os.path.normpath(
+                        _get_long_path_name(parsed_mon.GetDisplayName(bctx, None))
+                    )
+                ),
+            )
+
+
+class Test_Reduce_Characterization(unittest.TestCase):
+    def test_file(self):
+        bctx = _create_bctx()
+        with tempfile.TemporaryDirectory() as t:
+            tmpfile = Path(t) / "testfile.txt"
+            tmpfile.touch()
+            # NOTE: Differences for `dwReduceHowFar` are not yet covered.
+            for how_far in (
+                MKRREDUCE_ALL,
+                MKRREDUCE_ONE,
+                MKRREDUCE_THROUGHUSER,
+                MKRREDUCE_TOUSER,
+            ):
+                with self.subTest(how_far=how_far):
+                    file_mon = _create_file_moniker(str(tmpfile))
+                    reduced_mon, mon_left_out = file_mon.Reduce(
+                        bctx, how_far, POINTER(IMoniker)()
+                    )
+                    # A simple file moniker does not reduce further.
+                    self.assertFalse(reduced_mon)
+                    self.assertIsInstance(mon_left_out, IMoniker)
+                    self.assertEqual(mon_left_out.GetClassID(), CLSID_FileMoniker)
+                    self.assertEqual(
+                        mon_left_out.GetDisplayName(bctx, None),
+                        file_mon.GetDisplayName(bctx, None),
+                    )
+
+
+class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
+    # Method-name sets use the remote (MIDL) naming where the IDL has
+    # a local/remote pair: `RemoteNext`, `RemoteBindToObject`,
+    # `RemoteBindToStorage`, `RemoteSetBindOptions`,
+    # `RemoteGetBindOptions`. There is no plain `Next` or
+    # `BindToObject` on the generated classes.
+    def test_method_names(self):
+        expected = {
+            IEnumMoniker: ["RemoteNext", "Skip", "Reset", "Clone"],
+            IRunningObjectTable: [
+                "Register",
+                "Revoke",
+                "IsRunning",
+                "GetObject",
+                "NoteChangeTime",
+                "GetTimeOfLastChange",
+                "EnumRunning",
+            ],
+            IBindCtx: [
+                "RegisterObjectBound",
+                "RevokeObjectBound",
+                "ReleaseBoundObjects",
+                "RemoteSetBindOptions",
+                "RemoteGetBindOptions",
+                "GetRunningObjectTable",
+                "RegisterObjectParam",
+                "GetObjectParam",
+                "EnumObjectParam",
+                "RevokeObjectParam",
+            ],
+            # Own methods only; `GetClassID` comes from `IPersist`
+            # and `IsDirty`/`Load`/`Save`/`GetSizeMax` from
+            # `IPersistStream`.
+            IMoniker: [
+                "RemoteBindToObject",
+                "RemoteBindToStorage",
+                "Reduce",
+                "ComposeWith",
+                "Enum",
+                "IsEqual",
+                "Hash",
+                "IsRunning",
+                "GetTimeOfLastChange",
+                "Inverse",
+                "CommonPrefixWith",
+                "RelativePathTo",
+                "GetDisplayName",
+                "ParseDisplayName",
+                "IsSystemMoniker",
+            ],
+        }
+        for interface, names in expected.items():
+            with self.subTest(interface=interface.__name__):
+                self.assertEqual([method.name for method in interface._methods_], names)
+
+    def test_iids(self):
+        expected = {
+            IEnumMoniker: "{00000102-0000-0000-C000-000000000046}",
+            IRunningObjectTable: "{00000010-0000-0000-C000-000000000046}",
+            IBindCtx: "{0000000E-0000-0000-C000-000000000046}",
+            IMoniker: "{0000000F-0000-0000-C000-000000000046}",
+        }
+        for interface, iid in expected.items():
+            with self.subTest(interface=interface.__name__):
+                self.assertEqual(interface._iid_, GUID(iid))
+
+    def test_ienumstring_generated(self):
+        # `IBindCtx.EnumObjectParam` returns `IEnumString`, so the
+        # generated module carries the definition even though calling
+        # `EnumObjectParam` itself returns `E_NOTIMPL` (pinned by
+        # `test_bctx.Test_EnumObjectParam`).
+        ienumstring = getattr(msvidctl, "IEnumString", None)
+        self.assertIsNotNone(ienumstring)
+        self.assertEqual(
+            [method.name for method in ienumstring._methods_],
+            ["RemoteNext", "Skip", "Reset", "Clone"],
+        )
+        self.assertEqual(
+            ienumstring._iid_, GUID("{00000101-0000-0000-C000-000000000046}")
+        )
+
+    def test_no_iteration_protocol_on_enumerators(self):
+        # No `__iter__`/`__next__`/`__getitem__` is generated for
+        # `RemoteNext` enumerators; adding iteration is part of the
+        # static definitions, not current generated behavior.
+        for interface in (IEnumMoniker, msvidctl.IEnumString):
+            with self.subTest(interface=interface.__name__):
+                self.assertNotIn("__iter__", vars(interface))
+                self.assertNotIn("__next__", vars(interface))
+                self.assertNotIn("__getitem__", vars(interface))
+
+    def test_case_insensitive(self):
+        # Generated interfaces accept case-insensitive method access;
+        # static definitions default to `False`, so this difference
+        # must be resolved or announced before known-symbol
+        # registration replaces the generated classes.
+        for interface in (IMoniker, IBindCtx, IRunningObjectTable, IEnumMoniker):
+            with self.subTest(interface=interface.__name__):
+                self.assertTrue(interface._case_insensitive_)
