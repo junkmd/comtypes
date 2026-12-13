@@ -1,6 +1,6 @@
 from ctypes import HRESULT, POINTER, c_int, c_ulong, c_wchar_p
 from ctypes.wintypes import FILETIME
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from comtypes import COMMETHOD, GUID, IUnknown, tagBIND_OPTS2
 from comtypes.persist import IPersistStream
@@ -19,6 +19,13 @@ class IEnumString(IUnknown):
     _case_insensitive_ = True
     _iid_ = GUID("{00000101-0000-0000-C000-000000000046}")
     _idlflags_ = []
+
+    # TODO: implement `__iter__`, `__next__` and `__getitem__`.
+    # `IBindCtx::EnumObjectParam` does not return a pointer to this interface
+    # when called from the client, so there are no use cases for this interface
+    # with monikers.
+    # If this interface is used in a different context in the future, it may
+    # be considered to move the definition there.
 
     if TYPE_CHECKING:  # commembers
 
@@ -108,7 +115,11 @@ class IBindCtx(IUnknown):
             self, pszKey: hints.Incomplete, punk: hints.Incomplete
         ) -> hints.Hresult: ...
         def GetObjectParam(self, pszKey: hints.Incomplete) -> hints.Incomplete: ...
-        def EnumObjectParam(self) -> "IEnumString": ...
+        # In type libraries, this method is defined to return a pointer to `IEnumString`.
+        # In the system implementation, this method is not implemented. Therefore,
+        # calling this method results in a return value of E_NOTIMPL.
+        # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-ibindctx-enumobjectparam#notes-to-callers
+        def EnumObjectParam(self) -> NoReturn: ...
         def RevokeObjectParam(self, pszKey: hints.Incomplete) -> hints.Hresult: ...
 
 
