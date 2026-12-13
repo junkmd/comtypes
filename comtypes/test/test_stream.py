@@ -33,16 +33,17 @@ from ctypes.wintypes import (
 )
 from pathlib import Path
 
+import comtypes
 import comtypes.client
 from comtypes import hresult
 from comtypes.malloc import CoGetMalloc
+from comtypes.stream import WSTRING, IStream, tagSTATSTG
 from comtypes.test.gdi_helper import BI_RGB, _GdiFlush, create_image_rendering_dc
 
 comtypes.client.GetModule("portabledeviceapi.dll")
 # The stdole module is generated automatically during the portabledeviceapi
 # module generation.
 import comtypes.gen.stdole as stdole
-from comtypes.gen.PortableDeviceApiLib import WSTRING, IStream, tagSTATSTG
 
 SIZE_T = c_size_t
 

@@ -1,10 +1,13 @@
-from ctypes import HRESULT, POINTER, c_ubyte, c_ulong, pointer
+from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_wchar_p, pointer
+from ctypes.wintypes import _FILETIME, _LARGE_INTEGER, _ULARGE_INTEGER
 from typing import TYPE_CHECKING
 
 from comtypes import COMMETHOD, GUID, IUnknown
 
 if TYPE_CHECKING:
     from ctypes import Array as _CArrayType
+
+    from comtypes import hints  # type: ignore
 
 
 class ISequentialStream(IUnknown):
@@ -61,8 +64,110 @@ class ISequentialStream(IUnknown):
             ...
 
 
+WSTRING = c_wchar_p
+
+
+class tagSTATSTG(Structure):
+    pass
+
+
+tagSTATSTG._fields_ = [
+    ("pwcsName", WSTRING),
+    ("type", c_ulong),
+    ("cbSize", _ULARGE_INTEGER),
+    ("mtime", _FILETIME),
+    ("ctime", _FILETIME),
+    ("atime", _FILETIME),
+    ("grfMode", c_ulong),
+    ("grfLocksSupported", c_ulong),
+    ("clsid", GUID),
+    ("grfStateBits", c_ulong),
+    ("reserved", c_ulong),
+]
+
+
+class IStream(ISequentialStream):
+    _case_insensitive_ = True
+    _iid_ = GUID("{0000000C-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+
+    if TYPE_CHECKING:  # commembers
+
+        def RemoteSeek(
+            self, dlibMove: hints.Incomplete, dwOrigin: hints.Incomplete
+        ) -> hints.Incomplete: ...
+        def SetSize(self, libNewSize: hints.Incomplete) -> hints.Hresult: ...
+        def RemoteCopyTo(
+            self, pstm: hints.Incomplete, cb: hints.Incomplete
+        ) -> tuple[hints.Incomplete, hints.Incomplete]: ...
+        def Commit(self, grfCommitFlags: hints.Incomplete) -> hints.Hresult: ...
+        def Revert(self) -> hints.Hresult: ...
+        def LockRegion(
+            self,
+            libOffset: hints.Incomplete,
+            cb: hints.Incomplete,
+            dwLockType: hints.Incomplete,
+        ) -> hints.Hresult: ...
+        def UnlockRegion(
+            self,
+            libOffset: hints.Incomplete,
+            cb: hints.Incomplete,
+            dwLockType: hints.Incomplete,
+        ) -> hints.Hresult: ...
+        def Stat(self, grfStatFlag: hints.Incomplete) -> hints.Incomplete: ...
+        def Clone(self) -> "IStream": ...
+
+
+IStream._methods_ = [
+    COMMETHOD(
+        [],
+        HRESULT,
+        "RemoteSeek",
+        (["in"], _LARGE_INTEGER, "dlibMove"),
+        (["in"], c_ulong, "dwOrigin"),
+        (["out"], POINTER(_ULARGE_INTEGER), "plibNewPosition"),
+    ),
+    COMMETHOD([], HRESULT, "SetSize", (["in"], _ULARGE_INTEGER, "libNewSize")),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "RemoteCopyTo",
+        (["in"], POINTER(IStream), "pstm"),
+        (["in"], _ULARGE_INTEGER, "cb"),
+        (["out"], POINTER(_ULARGE_INTEGER), "pcbRead"),
+        (["out"], POINTER(_ULARGE_INTEGER), "pcbWritten"),
+    ),
+    COMMETHOD([], HRESULT, "Commit", (["in"], c_ulong, "grfCommitFlags")),
+    COMMETHOD([], HRESULT, "Revert"),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "LockRegion",
+        (["in"], _ULARGE_INTEGER, "libOffset"),
+        (["in"], _ULARGE_INTEGER, "cb"),
+        (["in"], c_ulong, "dwLockType"),
+    ),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "UnlockRegion",
+        (["in"], _ULARGE_INTEGER, "libOffset"),
+        (["in"], _ULARGE_INTEGER, "cb"),
+        (["in"], c_ulong, "dwLockType"),
+    ),
+    COMMETHOD(
+        [],
+        HRESULT,
+        "Stat",
+        (["out"], POINTER(tagSTATSTG), "pstatstg"),
+        (["in"], c_ulong, "grfStatFlag"),
+    ),
+    COMMETHOD([], HRESULT, "Clone", (["out"], POINTER(POINTER(IStream)), "ppstm")),
+]
+
+
 # fmt: off
 __known_symbols__ = [
-    'ISequentialStream',
+    'ISequentialStream', 'IStream', 'tagSTATSTG'
 ]
 # fmt: on

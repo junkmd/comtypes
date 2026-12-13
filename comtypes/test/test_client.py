@@ -73,9 +73,11 @@ class Test_GetModule(ut.TestCase):
 
     def test_portabledeviceapi(self):
         mod = comtypes.client.GetModule("portabledeviceapi.dll")
-        from comtypes.stream import ISequentialStream
+        from comtypes.stream import ISequentialStream, IStream, tagSTATSTG
 
         self.assertTrue(issubclass(mod.IStream, ISequentialStream))
+        self.assertIs(mod.IStream, IStream)
+        self.assertIs(mod.tagSTATSTG, tagSTATSTG)
 
     def test_msvidctl(self):
         with contextlib.redirect_stdout(None):  # suppress warnings
