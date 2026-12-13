@@ -1,10 +1,8 @@
-"""Opt-in static definitions for OLE embedded objects.
+"""Static definitions for OLE embedded objects.
 
-These definitions are not registered as known symbols yet, so
-generated modules keep their own classes; import from here
-explicitly to use them.  Creation functions (`OleRegEnumVerbs`,
-`CreateOleAdviseHolder`) are not part of this module yet: their
-public signatures are still to be discussed.
+Creation functions (`OleRegEnumVerbs`, `CreateOleAdviseHolder`)
+are not part of this module yet: their public signatures are
+still to be discussed.
 """
 
 from ctypes import (
@@ -566,3 +564,16 @@ OLEVERBATTRIB_ONCONTAINERMENU = 2
 
 # Returned by verb enumeration when the class has no verbs.
 OLEOBJ_E_NOVERBS = -2147221120  # 0x80040180
+
+
+__known_symbols__ = [
+    "IEnumOLEVERB",
+    "IEnumUnknown",
+    "IOleAdviseHolder",
+    "IOleClientSite",
+    "IOleContainer",
+    "IOleObject",
+    "IParseDisplayName",
+    "OLEVERB",
+    "tagOLEVERB",
+]

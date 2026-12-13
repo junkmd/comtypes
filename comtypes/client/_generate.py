@@ -270,6 +270,8 @@ def _get_known_namespaces() -> (
         "comtypes.storage",
         "comtypes.lockbytes",
         "comtypes.monikers",
+        "comtypes.dataobject",
+        "comtypes.oleobject",
         "comtypes",
         "ctypes.wintypes",
         "ctypes",
