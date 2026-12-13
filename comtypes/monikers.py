@@ -1,5 +1,5 @@
 from ctypes import HRESULT, POINTER, c_int, c_ulong, c_wchar_p
-from ctypes.wintypes import _FILETIME
+from ctypes.wintypes import FILETIME
 from typing import TYPE_CHECKING
 
 from comtypes import COMMETHOD, GUID, IUnknown, tagBIND_OPTS2
@@ -207,14 +207,14 @@ IRunningObjectTable._methods_ = [
         HRESULT,
         "NoteChangeTime",
         (["in"], c_ulong, "dwRegister"),
-        (["in"], POINTER(_FILETIME), "pfiletime"),
+        (["in"], POINTER(FILETIME), "pfiletime"),
     ),
     COMMETHOD(
         [],
         HRESULT,
         "GetTimeOfLastChange",
         (["in"], POINTER(IMoniker), "pmkObjectName"),
-        (["out"], POINTER(_FILETIME), "pfiletime"),
+        (["out"], POINTER(FILETIME), "pfiletime"),
     ),
     COMMETHOD(
         [],
@@ -328,7 +328,7 @@ IMoniker._methods_ = [
         "GetTimeOfLastChange",
         (["in"], POINTER(IBindCtx), "pbc"),
         (["in"], POINTER(IMoniker), "pmkToLeft"),
-        (["out"], POINTER(_FILETIME), "pfiletime"),
+        (["out"], POINTER(FILETIME), "pfiletime"),
     ),
     COMMETHOD([], HRESULT, "Inverse", (["out"], POINTER(POINTER(IMoniker)), "ppmk")),
     COMMETHOD(
