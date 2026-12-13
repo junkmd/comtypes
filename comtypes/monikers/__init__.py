@@ -1,5 +1,15 @@
 # See also: https://learn.microsoft.com/en-us/windows/win32/com/monikers
 
+from comtypes.monikers.functions import (  # noqa
+    CreateAntiMoniker,
+    CreateBindCtx,
+    CreateClassMoniker,
+    CreateFileMoniker,
+    CreateItemMoniker,
+    CreateObjrefMoniker,
+    CreatePointerMoniker,
+    GetRunningObjectTable,
+)
 from comtypes.monikers.interfaces import (  # noqa
     IBindCtx,
     IEnumMoniker,
