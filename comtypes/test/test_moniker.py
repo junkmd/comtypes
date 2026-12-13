@@ -622,6 +622,19 @@ class Test_Enum(unittest.TestCase):
         comp_mon = _create_generic_composite(item_mon1, item_mon2)
         enum_moniker = comp_mon.Enum(True)  # True for forward enumeration
         self.assertIsInstance(enum_moniker, IEnumMoniker)
+        bctx = _create_bctx()
+        enum_moniker.Reset()
+        mon1, fetched1 = enum_moniker.RemoteNext(1)
+        self.assertTrue(fetched1)
+        self.assertEqual(mon1.GetDisplayName(bctx, None), f"!{item_id1}")
+        enum_moniker.Reset()
+        enum_moniker.Skip(1)
+        mon2, fetched2 = enum_moniker.RemoteNext(1)
+        self.assertTrue(fetched2)
+        self.assertEqual(mon2.GetDisplayName(bctx, None), f"!{item_id2}")
+        mon3, fetched3 = enum_moniker.RemoteNext(1)
+        self.assertFalse(mon3)
+        self.assertFalse(fetched3)
 
 
 class Test_RemoteBindToObject(unittest.TestCase):
