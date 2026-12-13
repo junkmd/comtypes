@@ -5,14 +5,16 @@ import tempfile
 import time
 import unittest
 from _ctypes import COMError
-from ctypes import POINTER, WinDLL, byref
+from ctypes import HRESULT, POINTER, OleDLL, WinDLL, byref
 from ctypes.wintypes import DWORD, LPCWSTR, LPWSTR, MAX_PATH
 from pathlib import Path
+from typing import Optional
 
 from comtypes import GUID, IUnknown, hresult
 from comtypes.client import CreateObject, GetModule
 from comtypes.persist import IPersistFile
 from comtypes.test.monikers_helper import (
+    LPCOLESTR,
     MK_E_CANTOPENFILE,
     MK_E_NEEDGENERIC,
     MK_E_NOINVERSE,
@@ -64,6 +66,16 @@ _GetLongPathNameW = _kernel32.GetLongPathNameW
 _GetLongPathNameW.argtypes = [LPCWSTR, LPWSTR, DWORD]
 _GetLongPathNameW.restype = DWORD
 
+_urlmon = OleDLL("urlmon")
+
+_CreateURLMoniker = _urlmon.CreateURLMoniker
+_CreateURLMoniker.argtypes = [
+    POINTER(IMoniker),  # pMkCtx (Can be NULL)
+    LPCOLESTR,  # szURL
+    POINTER(POINTER(IMoniker)),  # ppmk
+]
+_CreateURLMoniker.restype = HRESULT
+
 
 def _get_long_path_name(path: str) -> str:
     """Converts a path to its long form using GetLongPathNameW."""
@@ -112,6 +124,13 @@ def _create_class_moniker(clsid: GUID) -> IMoniker:
 def _create_objref_moniker(punk: IUnknown) -> IMoniker:
     mon = POINTER(IMoniker)()
     _CreateObjrefMoniker(punk, byref(mon))
+    return mon  # type: ignore
+
+
+def _create_url_moniker(ctx: Optional[IMoniker], url: str) -> IMoniker:
+    mon = POINTER(IMoniker)()
+    # pMkCtx can be None for CreateURLMoniker.
+    _CreateURLMoniker(ctx, url, byref(mon))
     return mon  # type: ignore
 
 
@@ -591,6 +610,18 @@ class Test_RemoteBindToObject(unittest.TestCase):
                     str(tmpdir / "non-existent.lnk")
                 ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
             self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
+
+
+class Test_ParseDisplayName(unittest.TestCase):
+    def test_url(self):
+        bctx = _create_bctx()
+        # Create a base URL moniker
+        baseurl = "http://example.com"
+        basemon = _create_url_moniker(None, baseurl)
+        relpath1 = "/test/page.html"
+        eaten1, parsed1 = basemon.ParseDisplayName(bctx, None, relpath1)
+        self.assertEqual(eaten1, len(relpath1))
+        self.assertEqual(parsed1.GetDisplayName(bctx, None), f"{baseurl}{relpath1}")
 
 
 class Test_Reduce(unittest.TestCase):
