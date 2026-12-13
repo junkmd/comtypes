@@ -13,15 +13,12 @@ WSTRING = c_wchar_p
 
 
 class tagRemSNB(Structure):
-    pass
-
-
-tagRemSNB._pack_ = 4
-tagRemSNB._fields_ = [
-    ("ulCntStr", c_ulong),
-    ("ulCntChar", c_ulong),
-    ("rgString", POINTER(c_ushort)),
-]
+    _pack_ = 4
+    _fields_ = [
+        ("ulCntStr", c_ulong),
+        ("ulCntChar", c_ulong),
+        ("rgString", POINTER(c_ushort)),
+    ]
 
 
 wireSNB = POINTER(tagRemSNB)
