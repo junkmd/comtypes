@@ -11,6 +11,13 @@ from pathlib import Path
 
 from comtypes import GUID, IUnknown, hresult, tagBIND_OPTS2
 from comtypes.client import CreateObject, GetModule
+from comtypes.monikers import (
+    IBindCtx,
+    IEnumMoniker,
+    IEnumString,
+    IMoniker,
+    IRunningObjectTable,
+)
 from comtypes.persist import (
     STGM_CREATE,
     STGM_DIRECT,
@@ -18,6 +25,7 @@ from comtypes.persist import (
     STGM_SHARE_EXCLUSIVE,
     IPersistFile,
 )
+from comtypes.test.find_memleak import find_memleak
 from comtypes.test.monikers_helper import (
     LPCOLESTR,
     MK_E_CANTOPENFILE,
@@ -60,12 +68,11 @@ with contextlib.redirect_stdout(None):  # suppress warnings
     GetModule("msvidctl.dll")
     GetModule("portabledeviceapi.dll")
 from comtypes.gen import MSVidCtlLib as msvidctl
-from comtypes.gen.MSVidCtlLib import (
-    IBindCtx,
-    IEnumMoniker,
-    IMoniker,
-    IRunningObjectTable,
-)
+from comtypes.gen.MSVidCtlLib import IBindCtx as _GenIBindCtx
+from comtypes.gen.MSVidCtlLib import IEnumMoniker as _GenIEnumMoniker
+from comtypes.gen.MSVidCtlLib import IEnumString as _GenIEnumString
+from comtypes.gen.MSVidCtlLib import IMoniker as _GenIMoniker
+from comtypes.gen.MSVidCtlLib import IRunningObjectTable as _GenIRunningObjectTable
 from comtypes.gen.PortableDeviceApiLib import IStorage
 
 _urlmon = OleDLL("urlmon")
@@ -638,17 +645,18 @@ class Test_RemoteBindToObject(unittest.TestCase):
             )
 
 
-# Characterization of the generated definitions, recorded before static
-# moniker/ROT definitions are introduced. These tests pin the current
-# behavior of the generated `MSVidCtlLib` definitions and of the moniker
-# implementations behind them, so the static definitions and the later
-# known-symbol registration can be checked against it.
+# Characterization of the generated definitions, recorded before the
+# static moniker/ROT definitions were introduced. The tests above run
+# against the static `comtypes.monikers` definitions; the ones below
+# pin the generated `MSVidCtlLib` definitions and the moniker
+# implementations behind them, so the static definitions and the
+# later known-symbol registration can be checked against them.
 
 
 class Test_Enum_RemoteNext_Characterization(unittest.TestCase):
-    # The generated `IEnumMoniker` exposes `RemoteNext`, and no
-    # `__iter__`/`__next__`/`__getitem__` is generated for it because
-    # the enumerator detection looks for a method named `Next`.
+    # `RemoteNext` is the enumerator method name on both the
+    # generated and the static definition; the static one adds the
+    # iteration protocol on top of it.
     def test_remote_next_reset_skip_and_end(self):
         item_id1 = str(GUID.create_new())
         item_id2 = str(GUID.create_new())
@@ -787,8 +795,8 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
     # `BindToObject` on the generated classes.
     def test_method_names(self):
         expected = {
-            IEnumMoniker: ["RemoteNext", "Skip", "Reset", "Clone"],
-            IRunningObjectTable: [
+            _GenIEnumMoniker: ["RemoteNext", "Skip", "Reset", "Clone"],
+            _GenIRunningObjectTable: [
                 "Register",
                 "Revoke",
                 "IsRunning",
@@ -797,7 +805,7 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
                 "GetTimeOfLastChange",
                 "EnumRunning",
             ],
-            IBindCtx: [
+            _GenIBindCtx: [
                 "RegisterObjectBound",
                 "RevokeObjectBound",
                 "ReleaseBoundObjects",
@@ -812,7 +820,7 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
             # Own methods only; `GetClassID` comes from `IPersist`
             # and `IsDirty`/`Load`/`Save`/`GetSizeMax` from
             # `IPersistStream`.
-            IMoniker: [
+            _GenIMoniker: [
                 "RemoteBindToObject",
                 "RemoteBindToStorage",
                 "Reduce",
@@ -836,10 +844,10 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
 
     def test_iids(self):
         expected = {
-            IEnumMoniker: "{00000102-0000-0000-C000-000000000046}",
-            IRunningObjectTable: "{00000010-0000-0000-C000-000000000046}",
-            IBindCtx: "{0000000E-0000-0000-C000-000000000046}",
-            IMoniker: "{0000000F-0000-0000-C000-000000000046}",
+            _GenIEnumMoniker: "{00000102-0000-0000-C000-000000000046}",
+            _GenIRunningObjectTable: "{00000010-0000-0000-C000-000000000046}",
+            _GenIBindCtx: "{0000000E-0000-0000-C000-000000000046}",
+            _GenIMoniker: "{0000000F-0000-0000-C000-000000000046}",
         }
         for interface, iid in expected.items():
             with self.subTest(interface=interface.__name__):
@@ -850,21 +858,19 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
         # generated module carries the definition even though calling
         # `EnumObjectParam` itself returns `E_NOTIMPL` (pinned by
         # `test_bctx.Test_EnumObjectParam`).
-        ienumstring = getattr(msvidctl, "IEnumString", None)
-        self.assertIsNotNone(ienumstring)
         self.assertEqual(
-            [method.name for method in ienumstring._methods_],
+            [method.name for method in _GenIEnumString._methods_],
             ["RemoteNext", "Skip", "Reset", "Clone"],
         )
         self.assertEqual(
-            ienumstring._iid_, GUID("{00000101-0000-0000-C000-000000000046}")
+            _GenIEnumString._iid_, GUID("{00000101-0000-0000-C000-000000000046}")
         )
 
     def test_no_iteration_protocol_on_enumerators(self):
         # No `__iter__`/`__next__`/`__getitem__` is generated for
         # `RemoteNext` enumerators; adding iteration is part of the
         # static definitions, not current generated behavior.
-        for interface in (IEnumMoniker, msvidctl.IEnumString):
+        for interface in (_GenIEnumMoniker, _GenIEnumString):
             with self.subTest(interface=interface.__name__):
                 self.assertNotIn("__iter__", vars(interface))
                 self.assertNotIn("__next__", vars(interface))
@@ -875,6 +881,72 @@ class Test_GeneratedDefinitions_Characterization(unittest.TestCase):
         # static definitions default to `False`, so this difference
         # must be resolved or announced before known-symbol
         # registration replaces the generated classes.
-        for interface in (IMoniker, IBindCtx, IRunningObjectTable, IEnumMoniker):
+        for interface in (
+            _GenIMoniker,
+            _GenIBindCtx,
+            _GenIRunningObjectTable,
+            _GenIEnumMoniker,
+        ):
             with self.subTest(interface=interface.__name__):
                 self.assertTrue(interface._case_insensitive_)
+
+
+class Test_StaticDefinitions(unittest.TestCase):
+    # The static definitions are opt-in: generated modules still
+    # carry their own classes until known-symbol registration (a
+    # later, y-level step). These tests pin the static classes
+    # against the generated ones they will eventually replace.
+    def test_matches_generated(self):
+        pairs = [
+            (IMoniker, _GenIMoniker),
+            (IBindCtx, _GenIBindCtx),
+            (IRunningObjectTable, _GenIRunningObjectTable),
+            (IEnumMoniker, _GenIEnumMoniker),
+            (IEnumString, _GenIEnumString),
+        ]
+        for static, generated in pairs:
+            with self.subTest(interface=static.__name__):
+                self.assertEqual(static._iid_, generated._iid_)
+                self.assertEqual(
+                    [method.name for method in static._methods_],
+                    [method.name for method in generated._methods_],
+                )
+                self.assertIsNot(static, generated)
+                self.assertFalse(static._case_insensitive_)
+
+    def test_ienummoniker_iteration_and_indexing(self):
+        item_id1 = str(GUID.create_new())
+        item_id2 = str(GUID.create_new())
+        comp_mon = _create_generic_composite(
+            _create_item_moniker("!", item_id1),
+            _create_item_moniker("!", item_id2),
+        )
+        bctx = _create_bctx()
+        enum_moniker = comp_mon.Enum(True)
+        self.assertEqual(
+            [mon.GetDisplayName(bctx, None) for mon in enum_moniker],
+            [f"!{item_id1}", f"!{item_id2}"],
+        )
+        # Indexing resets the enumerator first.
+        self.assertEqual(enum_moniker[1].GetDisplayName(bctx, None), f"!{item_id2}")
+        with self.assertRaises(IndexError):
+            enum_moniker[2]
+
+    def test_ienumstring_has_no_iteration_protocol(self):
+        # `IBindCtx.EnumObjectParam` returns `E_NOTIMPL`, so there
+        # is nothing to iterate over; see `comtypes.monikers`.
+        self.assertNotIn("__iter__", vars(IEnumString))
+        self.assertNotIn("__next__", vars(IEnumString))
+        self.assertNotIn("__getitem__", vars(IEnumString))
+
+    def test_get_display_name_frees_allocation(self):
+        # The static `GetDisplayName` frees the callee's CoTaskMem
+        # allocation; the generated one leaks it.
+        item_id = str(GUID.create_new())
+        mon = _create_item_moniker("!", item_id)
+        bctx = _create_bctx()
+        self.assertEqual(mon.GetDisplayName(bctx, None), f"!{item_id}")
+        leaked = find_memleak(
+            lambda: mon.GetDisplayName(bctx, None), target="mallocspy"
+        )
+        self.assertFalse(leaked > 0, f"Leaks {leaked} bytes")

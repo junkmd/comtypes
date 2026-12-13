@@ -5,6 +5,7 @@ from ctypes import POINTER, byref, sizeof
 
 from comtypes import GUID, hresult, tagBIND_OPTS2
 from comtypes.client import CreateObject, GetModule
+from comtypes.monikers import IBindCtx, IMoniker, IRunningObjectTable
 from comtypes.test.monikers_helper import (
     ROTFLAGS_ALLOWANYCLIENT,
     _CreateBindCtx,
@@ -15,7 +16,6 @@ from comtypes.test.monikers_helper import (
 with contextlib.redirect_stdout(None):  # suppress warnings
     GetModule("msvidctl.dll")
 from comtypes.gen import MSVidCtlLib as msvidctl
-from comtypes.gen.MSVidCtlLib import IBindCtx, IMoniker, IRunningObjectTable
 
 
 def _create_item_moniker(delim: str, item: str) -> IMoniker:

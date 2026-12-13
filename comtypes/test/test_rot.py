@@ -5,6 +5,12 @@ from ctypes import POINTER, byref
 
 from comtypes import GUID, hresult
 from comtypes.client import CreateObject, GetModule
+from comtypes.monikers import (
+    IBindCtx,
+    IEnumMoniker,
+    IMoniker,
+    IRunningObjectTable,
+)
 from comtypes.test.monikers_helper import (
     MK_E_UNAVAILABLE,
     ROTFLAGS_ALLOWANYCLIENT,
@@ -21,12 +27,6 @@ from comtypes.test.time_structs_helper import (
 with contextlib.redirect_stdout(None):  # suppress warnings
     GetModule("msvidctl.dll")
 from comtypes.gen import MSVidCtlLib as msvidctl
-from comtypes.gen.MSVidCtlLib import (
-    IBindCtx,
-    IEnumMoniker,
-    IMoniker,
-    IRunningObjectTable,
-)
 
 
 def _create_item_moniker(delim: str, item: str) -> IMoniker:
@@ -95,7 +95,7 @@ class Test_NoteChangeTime_GetTimeOfLastChange(unittest.TestCase):
 
 
 class Test_EnumRunning_Characterization(unittest.TestCase):
-    # `EnumRunning` returns a generated `IEnumMoniker` whose
+    # `EnumRunning` returns the static `IEnumMoniker`, whose
     # `RemoteNext` walks every registration in the table, including
     # registrations made by other processes. The test therefore
     # searches for its own item moniker instead of asserting an
@@ -127,5 +127,16 @@ class Test_EnumRunning_Characterization(unittest.TestCase):
             entry, fetched = enum_moniker.RemoteNext(1)
             self.assertTrue(fetched)
             self.assertIsInstance(entry, IMoniker)
+            # The iteration protocol walks the same table and finds
+            # the targeted registration by display name.
+            found_by_iteration = False
+            for count, entry in enumerate(rot.EnumRunning()):
+                if count >= 10000:
+                    break
+                if entry.GetDisplayName(bctx, None) == f"!{item_id}":
+                    found_by_iteration = True
+                    break
+            self.assertTrue(found_by_iteration)
+            self.assertIsInstance(rot.EnumRunning()[0], IMoniker)
         finally:
             rot.Revoke(dw_reg)

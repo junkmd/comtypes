@@ -9,7 +9,7 @@ way a running application instance does: in the Running Object Table
 under an item moniker ("!" + Name) and as the active object for its
 CLSID.  Registration is done by the server side, not by this test.
 
-What is pinned down here, using the generated `MSVidCtlLib`
+What is pinned down here, using the static `comtypes.monikers`
 interfaces for ROT enumeration:
 
 * `GetActiveObject` is keyed by CLSID only, so it cannot select
@@ -21,18 +21,14 @@ After unregistration neither instance is reachable either way, so
 no ROT entry is left behind.
 """
 
-import contextlib
 import unittest
 from _ctypes import COMError
 from ctypes import POINTER, byref
 
 from comtypes import CLSCTX_LOCAL_SERVER, GUID
 from comtypes.client import CreateObject, GetActiveObject, GetModule
+from comtypes.monikers import IBindCtx, IRunningObjectTable
 from comtypes.test.monikers_helper import _CreateBindCtx, _GetRunningObjectTable
-
-with contextlib.redirect_stdout(None):  # suppress warnings
-    GetModule("msvidctl.dll")
-from comtypes.gen.MSVidCtlLib import IBindCtx, IRunningObjectTable
 
 ComtypesCppTestSrvLib_GUID = "{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}"
 
@@ -65,11 +61,7 @@ def _rot_entries_by_display_name() -> dict:
     rot = _create_rot()
     bctx = _create_bctx()
     entries = {}
-    enum_moniker = rot.EnumRunning()
-    while True:
-        moniker, fetched = enum_moniker.RemoteNext(1)
-        if fetched == 0:
-            break
+    for moniker in rot.EnumRunning():
         try:
             display_name = moniker.GetDisplayName(bctx, None)
         except COMError:
