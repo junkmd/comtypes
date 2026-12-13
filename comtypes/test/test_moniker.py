@@ -53,6 +53,7 @@ from comtypes.test.monikers_helper import (
     _CreateObjrefMoniker,
     _CreatePointerMoniker,
     _GetRunningObjectTable,
+    _MkParseDisplayName,
 )
 from comtypes.test.time_structs_helper import CompareFileTime
 
@@ -153,6 +154,13 @@ def _create_rot() -> IRunningObjectTable:
     # The first parameter is reserved and must be 0.
     _GetRunningObjectTable(0, byref(rot))
     return rot  # type: ignore
+
+
+def parse_display_name(pbc: IBindCtx, username: str) -> tuple[int, IMoniker]:
+    eaten = DWORD()
+    mon = POINTER(IMoniker)()
+    _MkParseDisplayName(pbc, username, byref(eaten), byref(mon))
+    return eaten.value, mon  # type: ignore
 
 
 # STGM Constants for StgCreateDocfile (from comtypes.test.test_storage)
@@ -687,6 +695,26 @@ class Test_ParseDisplayName(unittest.TestCase):
         eaten1, parsed1 = basemon.ParseDisplayName(bctx, None, relpath1)
         self.assertEqual(eaten1, len(relpath1))
         self.assertEqual(parsed1.GetDisplayName(bctx, None), f"{baseurl}{relpath1}")
+
+    def test_file(self):
+        with tempfile.NamedTemporaryFile() as f:
+            tmpfile = Path(f.name)
+            mon = _create_file_moniker(str(tmpfile))
+            bctx = _create_bctx()
+            eaten, parsed_mon = parse_display_name(bctx, mon.GetDisplayName(bctx, None))
+            self.assertEqual(eaten, len(str(tmpfile)))
+            self.assertEqual(
+                os.path.normcase(
+                    os.path.normpath(
+                        _get_long_path_name(mon.GetDisplayName(bctx, None))
+                    )
+                ),
+                os.path.normcase(
+                    os.path.normpath(
+                        _get_long_path_name(parsed_mon.GetDisplayName(bctx, None))
+                    )
+                ),
+            )
 
 
 class Test_Reduce(unittest.TestCase):

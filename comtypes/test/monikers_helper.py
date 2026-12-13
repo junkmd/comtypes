@@ -66,6 +66,15 @@ _GetRunningObjectTable = _ole32.GetRunningObjectTable
 _GetRunningObjectTable.argtypes = [DWORD, POINTER(POINTER(IUnknown))]
 _GetRunningObjectTable.restype = HRESULT
 
+_MkParseDisplayName = _ole32.MkParseDisplayName
+_MkParseDisplayName.argtypes = [
+    POINTER(IUnknown),
+    LPCOLESTR,
+    POINTER(DWORD),
+    POINTER(POINTER(IUnknown)),
+]
+_MkParseDisplayName.restype = HRESULT
+
 # MKRREDUCE constants for IMoniker.Reduce
 MKRREDUCE_ALL = 0
 MKRREDUCE_THROUGHUSER = 65536
