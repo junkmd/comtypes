@@ -1,11 +1,13 @@
 from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_wchar_p, pointer
 from ctypes.wintypes import FILETIME, LARGE_INTEGER, ULARGE_INTEGER
 from typing import TYPE_CHECKING
+from typing import Union as _UnionT
 
 from comtypes import COMMETHOD, GUID, IUnknown
 
 if TYPE_CHECKING:
     from ctypes import Array as _CArrayType
+    from ctypes import _CField as CField
 
     from comtypes import hints  # type: ignore
 
@@ -85,6 +87,19 @@ class tagSTATSTG(Structure):
         ("grfStateBits", c_ulong),
         ("reserved", c_ulong),
     ]
+
+    if TYPE_CHECKING:
+        pwcsName: CField[WSTRING, str, _UnionT[WSTRING, str]]
+        type: CField[c_ulong, int, _UnionT[c_ulong, int]]
+        cbSize: CField[ULARGE_INTEGER, int, _UnionT[ULARGE_INTEGER, int]]
+        mtime: CField[FILETIME, FILETIME, FILETIME]
+        ctime: CField[FILETIME, FILETIME, FILETIME]
+        atime: CField[FILETIME, FILETIME, FILETIME]
+        grfMode: CField[c_ulong, int, _UnionT[c_ulong, int]]
+        grfLocksSupported: CField[c_ulong, int, _UnionT[c_ulong, int]]
+        clsid: CField[GUID, GUID, GUID]
+        grfStateBits: CField[c_ulong, int, _UnionT[c_ulong, int]]
+        reserved: CField[c_ulong, int, _UnionT[c_ulong, int]]
 
 
 STATSTG = tagSTATSTG
