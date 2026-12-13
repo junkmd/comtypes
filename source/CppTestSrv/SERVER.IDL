@@ -176,6 +176,21 @@ interface IRotRegistrationTest : IUnknown
 	HRESULT UnregisterFromRunningObjectTable();
 } ;
 
+// Interface IDataObjectTest
+// Test double for OLE data transfer.  The coclass also implements the
+// standard IDataObject interface (not declared here), offering its Text
+// as CF_UNICODETEXT and CF_TEXT in a TYMED_HGLOBAL medium.
+[
+	object,
+	uuid(EC8B79E9-57D1-4E46-A5F6-9688FC3403FF),
+	oleautomation
+]
+interface IDataObjectTest : IUnknown
+{
+	[propget] HRESULT Text([out, retval] BSTR* result);
+	[propput] HRESULT Text([in] BSTR value);
+} ;
+
 // Interface IFixedPointNumberTest
 // Test interface for converting strings to VT_DECIMAL and VT_CY VARIANTs.
 [
@@ -706,5 +721,16 @@ library ComtypesCppTestSrvLib
 	coclass CoRotRegistrationTest
 	{
 		[default] interface IRotRegistrationTest ;
+	} ;
+
+	// CoDataObjectTest
+	// Component that implements IDataObject for data transfer tests.
+	[
+		uuid(CEDBE3CC-A350-455B-86C3-C105AF822A25),
+		helpstring("Comtypes component for data object tests.")
+	]
+	coclass CoDataObjectTest
+	{
+		[default] interface IDataObjectTest ;
 	} ;
 } ;
