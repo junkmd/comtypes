@@ -182,6 +182,14 @@ class Test_EnumElements(unittest.TestCase):
         stat, fetched = penum.RemoteNext(1)
         self.assertEqual(stat.pwcsName, "foo")
         self.assertTrue(fetched)
+        self.assertEqual(penum[0].pwcsName, "foo")
+        with self.assertRaises(IndexError):
+            penum[1]
+        storage.CreateStorage("bar", RW_EXCLUSIVE_TX, 0, 0)
+        self.assertEqual(
+            {"foo", "bar"},
+            set(s.pwcsName for s in storage.EnumElements(0, None, 0)),
+        )
 
 
 class Test_DestroyElement(unittest.TestCase):

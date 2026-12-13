@@ -28,7 +28,8 @@ wireSNB = POINTER(tagRemSNB)
 
 
 class IEnumSTATSTG(IUnknown):
-    _case_insensitive_ = True
+    """The interface that enumerates an array of STATSTG structures."""
+
     _iid_ = GUID("{0000000D-0000-0000-C000-000000000046}")
     _idlflags_ = []
 
@@ -40,6 +41,23 @@ class IEnumSTATSTG(IUnknown):
         def Skip(self, celt: hints.Incomplete) -> hints.Hresult: ...
         def Reset(self) -> hints.Hresult: ...
         def Clone(self) -> "IEnumSTATSTG": ...
+
+    def __iter__(self) -> "hints.Self":
+        return self
+
+    def __next__(self) -> tagSTATSTG:
+        item, fetched = self.RemoteNext(1)
+        if fetched:
+            return item
+        raise StopIteration
+
+    def __getitem__(self, index: int) -> tagSTATSTG:
+        self.Reset()
+        self.Skip(index)
+        item, fetched = self.RemoteNext(1)
+        if fetched:
+            return item
+        raise IndexError(index)
 
 
 IID_IStorage = GUID("{0000000B-0000-0000-C000-000000000046}")
