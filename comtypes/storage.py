@@ -1,15 +1,22 @@
 from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_ushort, c_wchar_p
 from ctypes.wintypes import FILETIME
-from typing import TYPE_CHECKING, Literal, NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn, Optional
 
 from comtypes import COMMETHOD, GUID, IUnknown, instancemethod
 from comtypes._memberspec import create_com_method_callers
 from comtypes.stream import IStream, tagSTATSTG
 
 if TYPE_CHECKING:
+    from ctypes import Array as _CArrayType
+
     from comtypes import hints  # type: ignore
 
+    _Zero = Literal[0]
+    _Null = Literal[None]
+
 WSTRING = c_wchar_p
+
+######################################################################
 
 
 class tagRemSNB(Structure):
@@ -96,84 +103,66 @@ class IStorage(IUnknown):
     if TYPE_CHECKING:  # commembers
 
         def CreateStream(
-            self,
-            pwcsName: hints.Incomplete,
-            grfMode: hints.Incomplete,
-            reserved1: hints.Incomplete,
-            reserved2: hints.Incomplete,
-        ) -> "IStream": ...
+            self, pwcsName: str, grfMode: int, reserved1: _Zero, reserved2: _Zero
+        ) -> IStream: ...
         def RemoteOpenStream(
             self,
-            pwcsName: hints.Incomplete,
-            cbReserved1: hints.Incomplete,
-            reserved1: hints.Incomplete,
-            grfMode: hints.Incomplete,
-            reserved2: hints.Incomplete,
+            pwcsName: str,
+            cbReserved1: _Zero,
+            reserved1: _Null,
+            grfMode: int,
+            reserved2: int,
         ) -> NoReturn: ...
         def OpenStream(
-            self,
-            pwcsName: str,
-            reserved1: Literal[None],
-            grfMode: int,
-            reserved2: Literal[0],
+            self, pwcsName: str, reserved1: _Null, grfMode: int, reserved2: _Zero
         ) -> IStream: ...
         def CreateStorage(
-            self,
-            pwcsName: hints.Incomplete,
-            grfMode: hints.Incomplete,
-            reserved1: hints.Incomplete,
-            reserved2: hints.Incomplete,
+            self, pwcsName: str, grfMode: int, reserved1: _Zero, reserved2: _Zero
         ) -> "IStorage": ...
         def OpenStorage(
             self,
-            pwcsName: hints.Incomplete,
-            pstgPriority: hints.Incomplete,
-            grfMode: hints.Incomplete,
-            snbExclude: hints.Incomplete,
-            reserved: hints.Incomplete,
+            pwcsName: str,
+            pstgPriority: _Null,
+            grfMode: int,
+            snbExclude: _Null,
+            reserved: _Zero,
         ) -> "IStorage": ...
         def RemoteCopyTo(
             self,
-            ciidExclude: hints.Incomplete,
-            rgiidExclude: hints.Incomplete,
-            snbExclude: hints.Incomplete,
-            pstgDest: hints.Incomplete,
+            ciidExclude: int,
+            rgiidExclude: Optional[_CArrayType[GUID]],
+            snbExclude: Optional[tagRemSNB],
+            pstgDest: "IStorage",
         ) -> hints.Hresult: ...
         def MoveElementTo(
-            self,
-            pwcsName: hints.Incomplete,
-            pstgDest: hints.Incomplete,
-            pwcsNewName: hints.Incomplete,
-            grfFlags: hints.Incomplete,
+            self, pwcsName: str, pstgDest: "IStorage", pwcsNewName: str, grfFlags: int
         ) -> hints.Hresult: ...
-        def Commit(self, grfCommitFlags: hints.Incomplete) -> hints.Hresult: ...
+        def Commit(self, grfCommitFlags: int) -> hints.Hresult: ...
         def Revert(self) -> hints.Hresult: ...
         def RemoteEnumElements(
             self,
-            reserved1: hints.Incomplete,
-            cbReserved2: hints.Incomplete,
-            reserved2: hints.Incomplete,
-            reserved3: hints.Incomplete,
+            reserved1: _Zero,
+            cbReserved2: _Zero,
+            reserved2: _Null,
+            reserved3: _Zero,
         ) -> NoReturn: ...
         def EnumElements(
-            self, reserved1: Literal[0], reserved2: Literal[None], reserved3: Literal[0]
+            self, reserved1: _Zero, reserved2: _Null, reserved3: _Zero
         ) -> IEnumSTATSTG: ...
-        def DestroyElement(self, pwcsName: hints.Incomplete) -> hints.Hresult: ...
+        def DestroyElement(self, pwcsName: str) -> hints.Hresult: ...
         def RenameElement(
-            self, pwcsOldName: hints.Incomplete, pwcsNewName: hints.Incomplete
+            self, pwcsOldName: str, pwcsNewName: str
         ) -> hints.Hresult: ...
         def SetElementTimes(
             self,
-            pwcsName: hints.Incomplete,
-            pctime: hints.Incomplete,
-            patime: hints.Incomplete,
-            pmtime: hints.Incomplete,
+            pwcsName: str,
+            pctime: Optional[FILETIME],
+            patime: Optional[FILETIME],
+            pmtime: Optional[FILETIME],
         ) -> hints.Hresult: ...
-        def SetClass(self, clsid: hints.Incomplete) -> hints.Hresult: ...
-        def SetStateBits(
-            self, grfStateBits: hints.Incomplete, grfMask: hints.Incomplete
-        ) -> hints.Hresult: ...
-        def Stat(self, grfStatFlag: hints.Incomplete) -> hints.Incomplete: ...
+        def SetClass(self, clsid: GUID) -> hints.Hresult: ...
+        def SetStateBits(self, grfStateBits: int, grfMask: int) -> hints.Hresult: ...
+        def Stat(self, grfStatFlag: int) -> tagSTATSTG: ...
     else:
         OpenStream = instancemethod(_OpenStreamHighLevelCaller, None, None)
         EnumElements = instancemethod(_EnumElementsHighLevelCaller, None, None)
