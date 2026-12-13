@@ -636,6 +636,58 @@ from COM typelibraries.
     writing typelib wrappers to the file system.  The downside is that
     for large type libraries the code generation can take some time.
 
+Migration: known structured-storage and OLE definitions
++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+The hand-written definitions for structured storage, monikers, data
+objects, and OLE objects (``IStream``, ``IStorage``,
+``IPersistStream``, ``IPersistStorage``, ``ILockBytes``, the moniker
+and running-object-table interfaces, ``IDataObject`` and related
+interfaces, ``IOleObject`` and related interfaces, and structures
+such as ``tagSTATSTG``) are now *known symbols*: when a generated
+module contains one of these names, it uses the hand-written class
+instead of generating its own.  If you used these types through a
+generated module, note the following.
+
+- **Clear the generated-module cache.**  Upgrading |comtypes| does
+  not regenerate existing modules, and the substitution only takes
+  effect when a module is generated again.  Run
+  ``py -m comtypes.clear_cache`` (or delete the cached modules)
+  after upgrading.
+
+- **Remove explicit frees.**  ``tagSTATSTG.pwcsName``,
+  ``tagFORMATETC.ptd``, and ``tagOLEVERB.lpszVerbName`` are copied
+  and freed automatically, as are the strings returned by
+  ``IMoniker.GetDisplayName`` and ``IOleObject.GetUserType``.
+  Calling ``CoTaskMemFree`` on them yourself is now a double free
+  and can crash the process.  ``tagSTGMEDIUM`` is the exception: it
+  still has to be released explicitly, by calling its ``release()``
+  method once.
+
+- **``patcher.Patch`` workarounds are no longer needed** for these
+  types, and silently stop having an effect, because the generated
+  module now contains the hand-written class itself.
+
+- **Method names are case sensitive.**  The hand-written interfaces
+  set ``_case_insensitive_`` to ``False``, like the other
+  hand-written interfaces in |comtypes|.  Code that relied on the
+  generated classes accepting a different case must be fixed to use
+  the exact spelling.
+
+In return, ``IStorage.OpenStream`` and ``IStorage.EnumElements``
+are available with their local (non-remote) signatures, and the
+enumerator interfaces (``IEnumSTATSTG``, ``IEnumMoniker``,
+``IEnumFORMATETC``, ``IEnumSTATDATA``, ``IEnumUnknown``,
+``IEnumOLEVERB``) support the iteration protocol.
+
+Separately, ``comtypes.viewobject.IAdviseSink`` is now the real
+interface instead of an alias for ``IUnknown``, and
+``comtypes.viewobject.tagDVTARGETDEVICE`` has the correct layout
+(``tdData`` is an inline byte array, not a pointer), so its
+``sizeof`` changed.  ``viewobject`` itself is not registered as
+known symbols.
+
+
 Examples
 ++++++++
 
