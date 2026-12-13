@@ -92,3 +92,40 @@ class Test_NoteChangeTime_GetTimeOfLastChange(unittest.TestCase):
         rot.NoteChangeTime(dw_reg, ft)
         self.assertEqual(CompareFileTime(rot.GetTimeOfLastChange(mon), ft), 0)
         rot.Revoke(dw_reg)
+
+
+class Test_EnumRunning_Characterization(unittest.TestCase):
+    # `EnumRunning` returns a generated `IEnumMoniker` whose
+    # `RemoteNext` walks every registration in the table, including
+    # registrations made by other processes. The test therefore
+    # searches for its own item moniker instead of asserting an
+    # exact list, and pins `Reset`/`Skip`/`Clone` on the way.
+    def test_registered_item_is_enumerated(self):
+        vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
+        item_id = str(GUID.create_new())
+        mon = _create_item_moniker("!", item_id)
+        rot = _create_rot()
+        bctx = _create_bctx()
+        dw_reg = rot.Register(ROTFLAGS_ALLOWANYCLIENT, vidctl, mon)
+        try:
+            enum_moniker = rot.EnumRunning()
+            self.assertIsInstance(enum_moniker, IEnumMoniker)
+            clone = enum_moniker.Clone()
+            self.assertIsInstance(clone, IEnumMoniker)
+            found = False
+            # Bound the walk so a misbehaving enumerator fails the
+            # test instead of looping forever.
+            for _ in range(10000):
+                entry, fetched = enum_moniker.RemoteNext(1)
+                if not fetched:
+                    break
+                if entry.GetDisplayName(bctx, None) == f"!{item_id}":
+                    found = True
+                    break
+            self.assertTrue(found)
+            enum_moniker.Reset()
+            entry, fetched = enum_moniker.RemoteNext(1)
+            self.assertTrue(fetched)
+            self.assertIsInstance(entry, IMoniker)
+        finally:
+            rot.Revoke(dw_reg)

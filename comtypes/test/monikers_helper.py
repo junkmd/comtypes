@@ -66,8 +66,25 @@ _GetRunningObjectTable = _ole32.GetRunningObjectTable
 _GetRunningObjectTable.argtypes = [DWORD, POINTER(POINTER(IUnknown))]
 _GetRunningObjectTable.restype = HRESULT
 
+_MkParseDisplayName = _ole32.MkParseDisplayName
+_MkParseDisplayName.argtypes = [
+    POINTER(IUnknown),  # pbc
+    LPCOLESTR,  # szUserName
+    POINTER(DWORD),  # pchEaten
+    POINTER(POINTER(IUnknown)),  # ppmk
+]
+_MkParseDisplayName.restype = HRESULT
+
+# MKRREDUCE constants for IMoniker.Reduce
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-mkrreduce
+MKRREDUCE_ALL = 0
+MKRREDUCE_THROUGHUSER = 65536
+MKRREDUCE_TOUSER = 131072
+MKRREDUCE_ONE = 196608
+
 # Common COM Errors from Moniker/Binding Context operations
 MK_E_NOINVERSE = -2147221012  # 0x800401EC
 MK_E_NEEDGENERIC = -2147221022  # 0x800401E2
 MK_E_SYNTAX = -2147221020  # 0x800401E4
+MK_E_CANTOPENFILE = -2147221014  # 0x800401EA
 MK_E_UNAVAILABLE = -2147221021  # 0x800401E3
