@@ -393,6 +393,30 @@ class Test_Constants(ut.TestCase):
         # is pinned by the known-namespaces mapping above.
         # `ILockBytes` likewise only appears via the mapping above.
 
+    def test_known_moniker_symbols(self):
+        # Moniker/ROT interfaces are known symbols: generated
+        # modules carry the static classes themselves.
+        from comtypes import monikers
+        from comtypes.client._generate import _get_known_namespaces
+
+        symbols, interfaces = _get_known_namespaces()
+        for name in (
+            "IBindCtx",
+            "IEnumMoniker",
+            "IEnumString",
+            "IMoniker",
+            "IRunningObjectTable",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name], "comtypes.monikers")
+        with contextlib.redirect_stdout(None):
+            msvid = comtypes.client.GetModule("msvidctl.dll")
+        self.assertIs(msvid.IBindCtx, monikers.IBindCtx)
+        self.assertIs(msvid.IEnumMoniker, monikers.IEnumMoniker)
+        self.assertIs(msvid.IEnumString, monikers.IEnumString)
+        self.assertIs(msvid.IMoniker, monikers.IMoniker)
+        self.assertIs(msvid.IRunningObjectTable, monikers.IRunningObjectTable)
+
     def test_enum_base_classes(self):
         """Test that enums with negative values are generated as IntEnum,
         and enums with only non-negative values are generated as IntFlag."""
