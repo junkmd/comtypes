@@ -24,9 +24,22 @@ if TYPE_CHECKING:
     _Zero = Literal[0]
     _Null = Literal[None]
 
-__all__ = ["IEnumSTATSTG", "IStorage", "tagRemSNB"]
+__all__ = [
+    "IEnumSTATSTG",
+    "IStorage",
+    "STGMOVE_COPY",
+    "STGMOVE_MOVE",
+    "STGMOVE_SHALLOWCOPY",
+    "tagRemSNB",
+]
 
 _WSTRING = c_wchar_p
+
+# `IStorage.MoveElementTo` flags.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-stgmove
+STGMOVE_MOVE = 0
+STGMOVE_COPY = 1
+STGMOVE_SHALLOWCOPY = 2
 
 
 class tagRemSNB(Structure):

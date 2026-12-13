@@ -35,8 +35,20 @@ from pathlib import Path
 
 import comtypes.client
 from comtypes import hresult
+from comtypes.hresult import STG_E_INVALIDFUNCTION
 from comtypes.malloc import CoGetMalloc, _CoTaskMemAlloc
-from comtypes.stream import IStream, tagSTATSTG
+from comtypes.stream import (
+    LOCK_EXCLUSIVE,
+    STATFLAG_DEFAULT,
+    STATFLAG_NONAME,
+    STGC_DEFAULT,
+    STGTY_STREAM,
+    STREAM_SEEK_CUR,
+    STREAM_SEEK_END,
+    STREAM_SEEK_SET,
+    IStream,
+    tagSTATSTG,
+)
 from comtypes.test.gdi_helper import BI_RGB, _GdiFlush, create_image_rendering_dc
 
 comtypes.client.GetModule("portabledeviceapi.dll")
@@ -49,24 +61,11 @@ from comtypes.gen.PortableDeviceApiLib import tagSTATSTG as _GeneratedTagSTATSTG
 
 SIZE_T = c_size_t
 
-STATFLAG_DEFAULT = 0
-STATFLAG_NONAME = 1
-STGC_DEFAULT = 0
-
 EACCES = 13  # Permission denied
-
-STGTY_STREAM = 2
-STREAM_SEEK_SET = 0
-STREAM_SEEK_CUR = 1
-STREAM_SEEK_END = 2
 
 STGM_CREATE = 0x00001000
 STGM_READWRITE = 0x00000002
 STGM_SHARE_DENY_NONE = 0x00000040
-
-STG_E_INVALIDFUNCTION = -2147287039  # 0x80030001
-
-LOCK_EXCLUSIVE = 2
 
 FILE_ATTRIBUTE_NORMAL = 0x80
 

@@ -145,6 +145,40 @@ class tagSTATSTG(Structure):
 
 STATSTG = tagSTATSTG
 
+# Plain int constants, matching the other opt-in modules; the
+# flag/enum wrapper types are left to generated modules for now.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-statflag
+STATFLAG_DEFAULT = 0
+STATFLAG_NONAME = 1
+STATFLAG_NOOPEN = 2
+
+# `tagSTATSTG.type` values.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-stgty
+STGTY_STORAGE = 1
+STGTY_STREAM = 2
+STGTY_LOCKBYTES = 3
+STGTY_PROPERTY = 4
+
+# `IStream.RemoteSeek` origins.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-stream_seek
+STREAM_SEEK_SET = 0
+STREAM_SEEK_CUR = 1
+STREAM_SEEK_END = 2
+
+# `Commit` flags for `IStream`/`IStorage`.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-stgc
+STGC_DEFAULT = 0
+STGC_OVERWRITE = 1
+STGC_ONLYIFCURRENT = 2
+STGC_DANGEROUSLYCOMMITMERELYTODISKCACHE = 4
+STGC_CONSOLIDATE = 8
+
+# `LockRegion`/`UnlockRegion` lock types.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-locktype
+LOCK_WRITE = 1
+LOCK_EXCLUSIVE = 2
+LOCK_ONLYONCE = 4
+
 
 class IStream(ISequentialStream):
     """Read and write data to stream objects.
