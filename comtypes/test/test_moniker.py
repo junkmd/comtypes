@@ -10,8 +10,9 @@ from ctypes.wintypes import DWORD, LPCWSTR, LPWSTR, MAX_PATH, PWCHAR
 from pathlib import Path
 from typing import Optional
 
-from comtypes import GUID, IUnknown, hresult, tagBIND_OPTS2
+from comtypes import GUID, hresult, tagBIND_OPTS2
 from comtypes.client import CreateObject, GetModule
+from comtypes.monikers import IEnumMoniker, IMoniker
 from comtypes.persist import (
     STGM_CREATE,
     STGM_DIRECT,
@@ -19,6 +20,7 @@ from comtypes.persist import (
     STGM_SHARE_EXCLUSIVE,
     IPersistFile,
 )
+from comtypes.storage import IStorage
 from comtypes.test.monikers_helper import (
     LPCOLESTR,
     MK_E_CANTOPENFILE,
@@ -44,29 +46,22 @@ from comtypes.test.monikers_helper import (
     CLSID_ItemMoniker,
     CLSID_ObjrefMoniker,
     CLSID_PointerMoniker,
-    _CreateAntiMoniker,
-    _CreateBindCtx,
-    _CreateClassMoniker,
-    _CreateFileMoniker,
-    _CreateGenericComposite,
-    _CreateItemMoniker,
-    _CreateObjrefMoniker,
-    _CreatePointerMoniker,
-    _GetRunningObjectTable,
-    _MkParseDisplayName,
+    CreateAntiMoniker,
+    CreateBindCtx,
+    CreateClassMoniker,
+    CreateFileMoniker,
+    CreateGenericComposite,
+    CreateItemMoniker,
+    CreateObjrefMoniker,
+    CreatePointerMoniker,
+    GetRunningObjectTable,
+    MkParseDisplayName,
 )
 from comtypes.test.time_structs_helper import CompareFileTime
 
 with contextlib.redirect_stdout(None):  # suppress warnings
     GetModule("msvidctl.dll")
 from comtypes.gen import MSVidCtlLib as msvidctl
-from comtypes.gen.MSVidCtlLib import (
-    IBindCtx,
-    IEnumMoniker,
-    IMoniker,
-    IRunningObjectTable,
-    IStorage,
-)
 
 _kernel32 = WinDLL("kernel32")
 
@@ -92,75 +87,11 @@ def _get_long_path_name(path: str) -> str:
     return buffer.value[:length]
 
 
-def _create_generic_composite(mk_first: IMoniker, mk_rest: IMoniker) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateGenericComposite(mk_first, mk_rest, byref(mon))
-    return mon  # type: ignore
-
-
-def _create_anti_moniker() -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateAntiMoniker(byref(mon))
-    return mon  # type: ignore
-
-
-def _create_file_moniker(path: str) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateFileMoniker(path, byref(mon))
-    return mon  # type: ignore
-
-
-def _create_item_moniker(delim: str, item: str) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateItemMoniker(delim, item, byref(mon))
-    return mon  # type: ignore
-
-
-def _create_pointer_moniker(punk: IUnknown) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    # `punk` must be an instance of `POINTER(IUnknown)`.
-    _CreatePointerMoniker(punk, byref(mon))
-    return mon  # type: ignore
-
-
-def _create_class_moniker(clsid: GUID) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateClassMoniker(byref(clsid), byref(mon))
-    return mon  # type: ignore
-
-
-def _create_objref_moniker(punk: IUnknown) -> IMoniker:
-    mon = POINTER(IMoniker)()
-    _CreateObjrefMoniker(punk, byref(mon))
-    return mon  # type: ignore
-
-
 def _create_url_moniker(ctx: Optional[IMoniker], url: str) -> IMoniker:
     mon = POINTER(IMoniker)()
     # pMkCtx can be None for CreateURLMoniker.
     _CreateURLMoniker(ctx, url, byref(mon))
     return mon  # type: ignore
-
-
-def _create_bctx() -> IBindCtx:
-    bctx = POINTER(IBindCtx)()
-    # The first parameter is reserved and must be 0.
-    _CreateBindCtx(0, byref(bctx))
-    return bctx  # type: ignore
-
-
-def _create_rot() -> IRunningObjectTable:
-    rot = POINTER(IRunningObjectTable)()
-    # The first parameter is reserved and must be 0.
-    _GetRunningObjectTable(0, byref(rot))
-    return rot  # type: ignore
-
-
-def parse_display_name(pbc: IBindCtx, username: str) -> tuple[int, IMoniker]:
-    eaten = DWORD()
-    mon = POINTER(IMoniker)()
-    _MkParseDisplayName(pbc, username, byref(eaten), byref(mon))
-    return eaten.value, mon  # type: ignore
 
 
 # STGM Constants for StgCreateDocfile (from comtypes.test.test_storage)
@@ -187,21 +118,21 @@ class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
     def test_generic_composite(self):
         item_id1 = str(GUID.create_new())
         item_id2 = str(GUID.create_new())
-        mon = _create_generic_composite(
-            _create_item_moniker("!", item_id1),
-            _create_item_moniker("!", item_id2),
+        mon = CreateGenericComposite(
+            CreateItemMoniker("!", item_id1),
+            CreateItemMoniker("!", item_id2),
         )
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_GENERICCOMPOSITE)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         self.assertEqual(mon.GetDisplayName(bctx, None), f"!{item_id1}!{item_id2}")
         self.assertEqual(mon.GetClassID(), CLSID_CompositeMoniker)
         self.assertEqual(mon.Inverse().GetClassID(), CLSID_CompositeMoniker)
 
     def test_file(self):
         with tempfile.NamedTemporaryFile() as f:
-            mon = _create_file_moniker(f.name)
+            mon = CreateFileMoniker(f.name)
             self.assertEqual(mon.IsSystemMoniker(), MKSYS_FILEMONIKER)
-            bctx = _create_bctx()
+            bctx = CreateBindCtx()
             self.assertEqual(
                 os.path.normcase(
                     os.path.normpath(
@@ -214,9 +145,9 @@ class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
             self.assertEqual(mon.Inverse().GetClassID(), CLSID_AntiMoniker)
 
     def test_anti(self):
-        mon = _create_anti_moniker()
+        mon = CreateAntiMoniker()
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_ANTIMONIKER)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         self.assertEqual(mon.GetDisplayName(bctx, None), "\\..")
         self.assertEqual(mon.GetClassID(), CLSID_AntiMoniker)
         # Anti-moniker has NO inverse.
@@ -226,18 +157,18 @@ class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
 
     def test_item(self):
         item_id = str(GUID.create_new())
-        mon = _create_item_moniker("!", item_id)
+        mon = CreateItemMoniker("!", item_id)
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_ITEMMONIKER)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         self.assertEqual(mon.GetDisplayName(bctx, None), f"!{item_id}")
         self.assertEqual(mon.GetClassID(), CLSID_ItemMoniker)
         self.assertEqual(mon.Inverse().GetClassID(), CLSID_AntiMoniker)
 
     def test_pointer(self):
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        mon = _create_pointer_moniker(vidctl)
+        mon = CreatePointerMoniker(vidctl)
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_POINTERMONIKER)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         with self.assertRaises(COMError) as cm:
             mon.GetDisplayName(bctx, None)
         self.assertEqual(cm.exception.hresult, hresult.E_NOTIMPL)
@@ -246,9 +177,9 @@ class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
 
     def test_class(self):
         clsid = GUID.create_new()
-        mon = _create_class_moniker(clsid)
+        mon = CreateClassMoniker(clsid)
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_CLASSMONIKER)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         self.assertEqual(
             mon.GetDisplayName(bctx, None), f"clsid:{str(clsid).strip('{}')}:"
         )
@@ -257,9 +188,9 @@ class Test_IsSystemMoniker_GetDisplayName_Inverse(unittest.TestCase):
 
     def test_objref(self):
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        mon = _create_objref_moniker(vidctl)
+        mon = CreateObjrefMoniker(vidctl)
         self.assertEqual(mon.IsSystemMoniker(), MKSYS_OBJREFMONIKER)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         self.assertTrue(mon.GetDisplayName(bctx, None).startswith("objref:"))
         self.assertEqual(mon.GetClassID(), CLSID_ObjrefMoniker)
         self.assertEqual(mon.Inverse().GetClassID(), CLSID_AntiMoniker)
@@ -271,18 +202,18 @@ class Test_ComposeWith(unittest.TestCase):
         item_id2 = str(GUID.create_new())
         item_id3 = str(GUID.create_new())
         item_id4 = str(GUID.create_new())
-        left_mon = _create_generic_composite(
-            _create_item_moniker("!", item_id1),
-            _create_item_moniker("!", item_id2),
+        left_mon = CreateGenericComposite(
+            CreateItemMoniker("!", item_id1),
+            CreateItemMoniker("!", item_id2),
         )
-        right_mon = _create_generic_composite(
-            _create_item_moniker("!", item_id3),
-            _create_item_moniker("!", item_id4),
+        right_mon = CreateGenericComposite(
+            CreateItemMoniker("!", item_id3),
+            CreateItemMoniker("!", item_id4),
         )
         comp_mon = left_mon.ComposeWith(right_mon, False)
         self.assertEqual(comp_mon.GetClassID(), CLSID_CompositeMoniker)
         self.assertEqual(
-            comp_mon.GetDisplayName(_create_bctx(), None),
+            comp_mon.GetDisplayName(CreateBindCtx(), None),
             f"!{item_id1}!{item_id2}!{item_id3}!{item_id4}",
         )
         with self.assertRaises(COMError) as cm:
@@ -293,12 +224,12 @@ class Test_ComposeWith(unittest.TestCase):
         item_id1 = str(GUID.create_new())
         item_id2 = str(GUID.create_new())
         item_id3 = str(GUID.create_new())
-        orig_mon = _create_generic_composite(
-            _create_item_moniker("!", item_id1),
-            _create_item_moniker("!", item_id2),
+        orig_mon = CreateGenericComposite(
+            CreateItemMoniker("!", item_id1),
+            CreateItemMoniker("!", item_id2),
         )
-        item_mon = _create_item_moniker("!", item_id3)
-        bctx = _create_bctx()
+        item_mon = CreateItemMoniker("!", item_id3)
+        bctx = CreateBindCtx()
         comp_with_item = orig_mon.ComposeWith(item_mon, False)
         self.assertEqual(comp_with_item.GetClassID(), CLSID_CompositeMoniker)
         self.assertEqual(
@@ -322,21 +253,21 @@ class Test_ComposeWith(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
             tmpfile = tmpdir / "tmp.txt"
-            left_mon = _create_file_moniker(str(tmpfile))
+            left_mon = CreateFileMoniker(str(tmpfile))
             # Composing two distinct absolute file monikers results in error.
             for right_mon, only_if_not_generic in [
-                (_create_file_moniker(str(tmpfile)), False),
-                (_create_file_moniker(str(tmpfile)), True),
-                (_create_file_moniker(str(tmpdir / "tmp2.txt")), False),
-                (_create_file_moniker(str(tmpdir / "tmp2.txt")), True),
+                (CreateFileMoniker(str(tmpfile)), False),
+                (CreateFileMoniker(str(tmpfile)), True),
+                (CreateFileMoniker(str(tmpdir / "tmp2.txt")), False),
+                (CreateFileMoniker(str(tmpdir / "tmp2.txt")), True),
             ]:
                 with self.assertRaises(COMError) as cm:
                     left_mon.ComposeWith(right_mon, only_if_not_generic)
                 self.assertEqual(cm.exception.hresult, MK_E_SYNTAX)
 
     def test_anti_with_same_type(self):
-        left_mon = _create_anti_moniker()
-        right_mon = _create_anti_moniker()
+        left_mon = CreateAntiMoniker()
+        right_mon = CreateAntiMoniker()
         self.assertEqual(
             left_mon.ComposeWith(right_mon, False).GetClassID(),
             CLSID_CompositeMoniker,
@@ -348,38 +279,38 @@ class Test_ComposeWith(unittest.TestCase):
     def test_anti_with_generic_composite(self):
         item_id1 = str(GUID.create_new())
         item_id2 = str(GUID.create_new())
-        orig_mon = _create_generic_composite(
-            _create_item_moniker("!", item_id1),
-            _create_item_moniker("!", item_id2),
+        orig_mon = CreateGenericComposite(
+            CreateItemMoniker("!", item_id1),
+            CreateItemMoniker("!", item_id2),
         )
-        bctx = _create_bctx()
-        comp_with_anti = orig_mon.ComposeWith(_create_anti_moniker(), False)
+        bctx = CreateBindCtx()
+        comp_with_anti = orig_mon.ComposeWith(CreateAntiMoniker(), False)
         self.assertEqual(comp_with_anti.GetClassID(), CLSID_ItemMoniker)
         self.assertEqual(comp_with_anti.GetDisplayName(bctx, None), f"!{item_id1}")
-        anti_with_comp = _create_anti_moniker().ComposeWith(orig_mon, False)
+        anti_with_comp = CreateAntiMoniker().ComposeWith(orig_mon, False)
         self.assertEqual(anti_with_comp.GetClassID(), CLSID_CompositeMoniker)
         self.assertEqual(
             anti_with_comp.GetDisplayName(bctx, None), f"\\..!{item_id1}!{item_id2}"
         )
         with self.assertRaises(COMError) as cm:
-            orig_mon.ComposeWith(_create_anti_moniker(), True)
+            orig_mon.ComposeWith(CreateAntiMoniker(), True)
         self.assertEqual(cm.exception.hresult, MK_E_NEEDGENERIC)
         with self.assertRaises(COMError) as cm:
-            _create_anti_moniker().ComposeWith(orig_mon, True)
+            CreateAntiMoniker().ComposeWith(orig_mon, True)
         self.assertEqual(cm.exception.hresult, MK_E_NEEDGENERIC)
 
     def test_anti_with_file(self):
-        anti_mon = _create_anti_moniker()
+        anti_mon = CreateAntiMoniker()
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
             tmpfile = tmpdir / "tmp.txt"
-            file_mon = _create_file_moniker(str(tmpfile))
+            file_mon = CreateFileMoniker(str(tmpfile))
             # https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-imoniker-composewith#implementation-specific-notes
             comp_mon = anti_mon.ComposeWith(file_mon, False)
             self.assertEqual(comp_mon.IsSystemMoniker(), MKSYS_GENERICCOMPOSITE)
             self.assertEqual(comp_mon.GetClassID(), CLSID_CompositeMoniker)
             self.assertEqual(
-                comp_mon.GetDisplayName(_create_bctx(), None), f"\\..{tmpfile}"
+                comp_mon.GetDisplayName(CreateBindCtx(), None), f"\\..{tmpfile}"
             )
             with self.assertRaises(COMError) as cm:
                 anti_mon.ComposeWith(file_mon, True)
@@ -388,8 +319,8 @@ class Test_ComposeWith(unittest.TestCase):
             self.assertFalse(file_mon.ComposeWith(anti_mon, True))
 
     def test_anti_with_item(self):
-        anti_mon = _create_anti_moniker()
-        item_mon = _create_item_moniker("!", str(GUID.create_new()))
+        anti_mon = CreateAntiMoniker()
+        item_mon = CreateItemMoniker("!", str(GUID.create_new()))
         self.assertEqual(
             anti_mon.ComposeWith(item_mon, False).GetClassID(),
             CLSID_CompositeMoniker,
@@ -401,9 +332,9 @@ class Test_ComposeWith(unittest.TestCase):
         self.assertFalse(item_mon.ComposeWith(anti_mon, True))
 
     def test_anti_with_pointer(self):
-        anti_mon = _create_anti_moniker()
+        anti_mon = CreateAntiMoniker()
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        pointer_mon = _create_pointer_moniker(vidctl)
+        pointer_mon = CreatePointerMoniker(vidctl)
         self.assertFalse(pointer_mon.ComposeWith(anti_mon, False))
         self.assertFalse(pointer_mon.ComposeWith(anti_mon, True))
         self.assertEqual(
@@ -415,8 +346,8 @@ class Test_ComposeWith(unittest.TestCase):
         self.assertEqual(cm.exception.hresult, MK_E_NEEDGENERIC)
 
     def test_anti_with_class(self):
-        anti_mon = _create_anti_moniker()
-        class_mon = _create_class_moniker(GUID.create_new())
+        anti_mon = CreateAntiMoniker()
+        class_mon = CreateClassMoniker(GUID.create_new())
         self.assertFalse(class_mon.ComposeWith(anti_mon, False))
         self.assertFalse(class_mon.ComposeWith(anti_mon, True))
         self.assertEqual(
@@ -428,9 +359,9 @@ class Test_ComposeWith(unittest.TestCase):
         self.assertEqual(cm.exception.hresult, MK_E_NEEDGENERIC)
 
     def test_anti_with_objref(self):
-        anti_mon = _create_anti_moniker()
+        anti_mon = CreateAntiMoniker()
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        objref_mon = _create_objref_moniker(vidctl)
+        objref_mon = CreateObjrefMoniker(vidctl)
         self.assertFalse(objref_mon.ComposeWith(anti_mon, False))
         self.assertFalse(objref_mon.ComposeWith(anti_mon, True))
         self.assertEqual(
@@ -443,14 +374,14 @@ class Test_ComposeWith(unittest.TestCase):
 
     def test_item_with_same_type(self):
         left_id = str(GUID.create_new())
-        left_mon = _create_item_moniker("!", left_id)
+        left_mon = CreateItemMoniker("!", left_id)
         right_id = str(GUID.create_new())
-        right_mon = _create_item_moniker("!", right_id)
+        right_mon = CreateItemMoniker("!", right_id)
         comp_mon = left_mon.ComposeWith(right_mon, False)
         self.assertEqual(comp_mon.IsSystemMoniker(), MKSYS_GENERICCOMPOSITE)
         self.assertEqual(comp_mon.GetClassID(), CLSID_CompositeMoniker)
         self.assertEqual(
-            comp_mon.GetDisplayName(_create_bctx(), None), f"!{left_id}!{right_id}"
+            comp_mon.GetDisplayName(CreateBindCtx(), None), f"!{left_id}!{right_id}"
         )
         with self.assertRaises(COMError) as cm:
             left_mon.ComposeWith(right_mon, True)
@@ -458,8 +389,8 @@ class Test_ComposeWith(unittest.TestCase):
 
     def test_pointer_with_same_type(self):
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        left_mon = _create_pointer_moniker(vidctl)
-        right_mon = _create_pointer_moniker(vidctl)
+        left_mon = CreatePointerMoniker(vidctl)
+        right_mon = CreatePointerMoniker(vidctl)
         self.assertEqual(
             left_mon.ComposeWith(right_mon, False).GetClassID(),
             CLSID_CompositeMoniker,
@@ -470,8 +401,8 @@ class Test_ComposeWith(unittest.TestCase):
 
     def test_class_with_same_type(self):
         clsid = GUID.create_new()
-        left_mon = _create_class_moniker(clsid)
-        right_mon = _create_class_moniker(GUID.create_new())
+        left_mon = CreateClassMoniker(clsid)
+        right_mon = CreateClassMoniker(GUID.create_new())
         self.assertEqual(
             left_mon.ComposeWith(right_mon, False).GetClassID(),
             CLSID_CompositeMoniker,
@@ -482,8 +413,8 @@ class Test_ComposeWith(unittest.TestCase):
 
     def test_objref_with_same_type(self):
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
-        left_mon = _create_objref_moniker(vidctl)
-        right_mon = _create_objref_moniker(vidctl)
+        left_mon = CreateObjrefMoniker(vidctl)
+        right_mon = CreateObjrefMoniker(vidctl)
         self.assertEqual(
             left_mon.ComposeWith(right_mon, False).GetClassID(),
             CLSID_CompositeMoniker,
@@ -496,9 +427,9 @@ class Test_ComposeWith(unittest.TestCase):
 class Test_IsEqual(unittest.TestCase):
     def test_item(self):
         item_id = str(GUID.create_new())
-        mon1 = _create_item_moniker("!", item_id)
-        mon2 = _create_item_moniker("!", item_id)  # Should be equal
-        mon3 = _create_item_moniker("!", str(GUID.create_new()))  # Should not be equal
+        mon1 = CreateItemMoniker("!", item_id)
+        mon2 = CreateItemMoniker("!", item_id)  # Should be equal
+        mon3 = CreateItemMoniker("!", str(GUID.create_new()))  # Should not be equal
         self.assertEqual(mon1.IsEqual(mon2), hresult.S_OK)
         self.assertEqual(mon1.IsEqual(mon3), hresult.S_FALSE)
 
@@ -506,9 +437,9 @@ class Test_IsEqual(unittest.TestCase):
 class Test_Hash(unittest.TestCase):
     def test_item(self):
         item_id = str(GUID.create_new())
-        mon1 = _create_item_moniker("!", item_id)
-        mon2 = _create_item_moniker("!", item_id)  # Should be equal
-        mon3 = _create_item_moniker("!", str(GUID.create_new()))  # Should not be equal
+        mon1 = CreateItemMoniker("!", item_id)
+        mon2 = CreateItemMoniker("!", item_id)  # Should be equal
+        mon3 = CreateItemMoniker("!", str(GUID.create_new()))  # Should not be equal
         self.assertEqual(mon1.Hash(), mon2.Hash())
         self.assertNotEqual(mon1.Hash(), mon3.Hash())
         self.assertNotEqual(mon2.Hash(), mon3.Hash())
@@ -518,9 +449,9 @@ class Test_IsRunning(unittest.TestCase):
     def test_item(self):
         vidctl = CreateObject(msvidctl.MSVidCtl, interface=msvidctl.IMSVidCtl)
         item_id = str(GUID.create_new())
-        mon = _create_item_moniker("!", item_id)
-        rot = _create_rot()
-        bctx = _create_bctx()
+        mon = CreateItemMoniker("!", item_id)
+        rot = GetRunningObjectTable()
+        bctx = CreateBindCtx()
         # Before registering: should NOT be running
         self.assertEqual(mon.IsRunning(bctx, None, None), hresult.S_FALSE)
         dw_reg = rot.Register(ROTFLAGS_ALLOWANYCLIENT, vidctl, mon)
@@ -533,12 +464,12 @@ class Test_IsRunning(unittest.TestCase):
 
 class Test_GetTimeOfLastChange(unittest.TestCase):
     def test_file(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         with tempfile.NamedTemporaryFile() as f:
             tmpfile = Path(f.name)
             f.write(b"test data")
             # Create a File Moniker for the temporary file
-            file_mon = _create_file_moniker(str(tmpfile))
+            file_mon = CreateFileMoniker(str(tmpfile))
             # Get initial time of last change for the file
             initial_ft = file_mon.GetTimeOfLastChange(bctx, None)
             # Modify the file to change its last write time
@@ -551,7 +482,7 @@ class Test_GetTimeOfLastChange(unittest.TestCase):
 
 class Test_CommonPrefixWith(unittest.TestCase):
     def test_file(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         # Create temporary directories and files for realistic File Monikers
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
@@ -561,9 +492,9 @@ class Test_CommonPrefixWith(unittest.TestCase):
             file1 = dir_a / "file1.txt"
             file2 = dir_b / "file2.txt"
             file3 = tmpdir / "file3.txt"
-            mon1 = _create_file_moniker(str(file1))  # tmpdir/dir_a/file1.txt
-            mon2 = _create_file_moniker(str(file2))  # tmpdir/dir_a/dir_b/file2.txt
-            mon3 = _create_file_moniker(str(file3))  # tmpdir/file3.txt
+            mon1 = CreateFileMoniker(str(file1))  # tmpdir/dir_a/file1.txt
+            mon2 = CreateFileMoniker(str(file2))  # tmpdir/dir_a/dir_b/file2.txt
+            mon3 = CreateFileMoniker(str(file3))  # tmpdir/file3.txt
             # Common prefix between mon1 and mon2 (tmpdir/dir_a)
             self.assertEqual(
                 os.path.normcase(
@@ -586,7 +517,7 @@ class Test_CommonPrefixWith(unittest.TestCase):
 
 class Test_RelativePathTo(unittest.TestCase):
     def test_file(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
             dir_a = tmpdir / "dir_a"
@@ -595,8 +526,8 @@ class Test_RelativePathTo(unittest.TestCase):
             dir_b.mkdir()
             file1 = dir_a / "file1.txt"
             file2 = dir_b / "file2.txt"
-            mon_from = _create_file_moniker(str(file1))  # tmpdir/dir_a/file1.txt
-            mon_to = _create_file_moniker(str(file2))  # tmpdir/dir_b/file2.txt
+            mon_from = CreateFileMoniker(str(file1))  # tmpdir/dir_a/file1.txt
+            mon_to = CreateFileMoniker(str(file2))  # tmpdir/dir_b/file2.txt
             # The COM API returns paths with backslashes on Windows, so we normalize.
             self.assertEqual(
                 # Check the display name of the relative moniker
@@ -616,13 +547,13 @@ class Test_Enum(unittest.TestCase):
     def test_generic_composite(self):
         item_id1 = str(GUID.create_new())
         item_id2 = str(GUID.create_new())
-        item_mon1 = _create_item_moniker("!", item_id1)
-        item_mon2 = _create_item_moniker("!", item_id2)
+        item_mon1 = CreateItemMoniker("!", item_id1)
+        item_mon2 = CreateItemMoniker("!", item_id2)
         # Create a composite moniker to ensure multiple elements for enumeration
-        comp_mon = _create_generic_composite(item_mon1, item_mon2)
+        comp_mon = CreateGenericComposite(item_mon1, item_mon2)
         enum_moniker = comp_mon.Enum(True)  # True for forward enumeration
         self.assertIsInstance(enum_moniker, IEnumMoniker)
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         enum_moniker.Reset()
         mon1, fetched1 = enum_moniker.RemoteNext(1)
         self.assertTrue(fetched1)
@@ -639,12 +570,12 @@ class Test_Enum(unittest.TestCase):
 
 class Test_RemoteBindToObject(unittest.TestCase):
     def test_file(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
             tmpfile = tmpdir / "tmp.lnk"
             tmpfile.touch()
-            mon = _create_file_moniker(str(tmpfile))
+            mon = CreateFileMoniker(str(tmpfile))
             bound_obj = mon.RemoteBindToObject(bctx, None, IPersistFile._iid_)
             pf = bound_obj.QueryInterface(IPersistFile)
             self.assertEqual(
@@ -654,7 +585,7 @@ class Test_RemoteBindToObject(unittest.TestCase):
                 ),
             )
             with self.assertRaises(COMError) as cm:
-                _create_file_moniker(
+                CreateFileMoniker(
                     str(tmpdir / "non-existent.lnk")
                 ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
             self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
@@ -677,8 +608,8 @@ class Test_RemoteBindToStorage(unittest.TestCase):
             orig_stg.Commit(0)
             del orig_stg  # Release to close the file and can be opened by the moniker.
             # Create a file moniker for the temporary structured storage file
-            mon = _create_file_moniker(str(tmpfile))
-            bctx = _create_bctx()
+            mon = CreateFileMoniker(str(tmpfile))
+            bctx = CreateBindCtx()
             bctx.RemoteSetBindOptions(
                 tagBIND_OPTS2(
                     cbStruct=sizeof(tagBIND_OPTS2),
@@ -700,7 +631,7 @@ class Test_RemoteBindToStorage(unittest.TestCase):
 
 class Test_ParseDisplayName(unittest.TestCase):
     def test_url(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         # Create a base URL moniker
         baseurl = "http://example.com"
         basemon = _create_url_moniker(None, baseurl)
@@ -712,9 +643,9 @@ class Test_ParseDisplayName(unittest.TestCase):
     def test_file(self):
         with tempfile.NamedTemporaryFile() as f:
             tmpfile = Path(f.name)
-            mon = _create_file_moniker(str(tmpfile))
-            bctx = _create_bctx()
-            eaten, parsed_mon = parse_display_name(bctx, mon.GetDisplayName(bctx, None))
+            mon = CreateFileMoniker(str(tmpfile))
+            bctx = CreateBindCtx()
+            eaten, parsed_mon = MkParseDisplayName(bctx, mon.GetDisplayName(bctx, None))
             self.assertEqual(eaten, len(str(tmpfile)))
             self.assertEqual(
                 os.path.normcase(
@@ -732,7 +663,7 @@ class Test_ParseDisplayName(unittest.TestCase):
 
 class Test_Reduce(unittest.TestCase):
     def test_file(self):
-        bctx = _create_bctx()
+        bctx = CreateBindCtx()
         with tempfile.TemporaryDirectory() as t:
             tmpdir = Path(t)
             tmpfile = tmpdir / "testfile.txt"
@@ -745,7 +676,7 @@ class Test_Reduce(unittest.TestCase):
                 MKRREDUCE_TOUSER,
             ]:
                 with self.subTest(how_far=how_far):
-                    file_mon = _create_file_moniker(str(tmpfile))
+                    file_mon = CreateFileMoniker(str(tmpfile))
                     reduced_mon, mon_left_out = file_mon.Reduce(
                         bctx, how_far, POINTER(IMoniker)()
                     )
