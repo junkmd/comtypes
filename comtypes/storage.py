@@ -1,5 +1,5 @@
 from ctypes import HRESULT, POINTER, Structure, c_ubyte, c_ulong, c_ushort, c_wchar_p
-from ctypes.wintypes import _FILETIME
+from ctypes.wintypes import FILETIME
 from typing import TYPE_CHECKING, Literal, NoReturn
 
 from comtypes import COMMETHOD, GUID, IUnknown, instancemethod
@@ -286,9 +286,9 @@ IStorage._methods_ = [
         HRESULT,
         "SetElementTimes",
         (["in"], WSTRING, "pwcsName"),
-        (["in"], POINTER(_FILETIME), "pctime"),
-        (["in"], POINTER(_FILETIME), "patime"),
-        (["in"], POINTER(_FILETIME), "pmtime"),
+        (["in"], POINTER(FILETIME), "pctime"),
+        (["in"], POINTER(FILETIME), "patime"),
+        (["in"], POINTER(FILETIME), "pmtime"),
     ),
     COMMETHOD([], HRESULT, "SetClass", (["in"], POINTER(GUID), "clsid")),
     COMMETHOD(
