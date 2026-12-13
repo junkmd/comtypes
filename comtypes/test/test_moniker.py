@@ -13,6 +13,7 @@ from comtypes import GUID, IUnknown, hresult
 from comtypes.client import CreateObject, GetModule
 from comtypes.persist import IPersistFile
 from comtypes.test.monikers_helper import (
+    MK_E_CANTOPENFILE,
     MK_E_NEEDGENERIC,
     MK_E_NOINVERSE,
     MK_E_SYNTAX,
@@ -581,3 +582,8 @@ class Test_RemoteBindToObject(unittest.TestCase):
                     os.path.normpath(_get_long_path_name(pf.GetCurFile()))
                 ),
             )
+            with self.assertRaises(COMError) as cm:
+                _create_file_moniker(
+                    str(tmpdir / "non-existent.lnk")
+                ).RemoteBindToObject(bctx, None, IPersistFile._iid_)
+            self.assertEqual(cm.exception.hresult, MK_E_CANTOPENFILE)
