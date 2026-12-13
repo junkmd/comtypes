@@ -10,9 +10,15 @@ from pathlib import Path
 
 import comtypes
 import comtypes.client
+from comtypes.hresult import (
+    STG_E_ACCESSDENIED,
+    STG_E_FILENOTFOUND,
+    STG_E_INVALIDFLAG,
+    STG_E_INVALIDPOINTER,
+)
 from comtypes.malloc import CoGetMalloc
-from comtypes.storage import IEnumSTATSTG, IStorage
-from comtypes.stream import IStream, tagSTATSTG
+from comtypes.storage import STGMOVE_MOVE, IEnumSTATSTG, IStorage
+from comtypes.stream import STREAM_SEEK_SET, IStream, tagSTATSTG
 from comtypes.test.time_structs_helper import (
     SYSTEMTIME,
     CompareFileTime,
@@ -38,13 +44,6 @@ STGM_READ = 0x00000000
 STGM_READWRITE = 0x00000002
 STGM_SHARE_EXCLUSIVE = 0x00000010
 STGM_TRANSACTED = 0x00010000
-STGMOVE_MOVE = 0
-STREAM_SEEK_SET = 0
-
-STG_E_FILENOTFOUND = -2147287038
-STG_E_INVALIDFLAG = -2147286785
-STG_E_ACCESSDENIED = -2147287035  # 0x80030005
-STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
 
 _ole32 = OleDLL("ole32")
 

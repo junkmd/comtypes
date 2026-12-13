@@ -27,7 +27,37 @@ __all__ = [
     "IEnumString",
     "IMoniker",
     "IRunningObjectTable",
+    "MKSYS_ANTIMONIKER",
+    "MKSYS_CLASSMONIKER",
+    "MKSYS_FILEMONIKER",
+    "MKSYS_GENERICCOMPOSITE",
+    "MKSYS_ITEMMONIKER",
+    "MKSYS_LUAMONIKER",
+    "MKSYS_NONE",
+    "MKSYS_OBJREFMONIKER",
+    "MKSYS_POINTERMONIKER",
+    "MKSYS_SESSIONMONIKER",
+    "ROTFLAGS_ALLOWANYCLIENT",
+    "ROTFLAGS_REGISTRATIONKEEPSALIVE",
 ]
+
+# `IRunningObjectTable.Register` flags.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-rotflags
+ROTFLAGS_ALLOWANYCLIENT = 1
+ROTFLAGS_REGISTRATIONKEEPSALIVE = 2
+
+# `IMoniker.IsSystemMoniker` results.
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-mksys
+MKSYS_NONE = 0
+MKSYS_GENERICCOMPOSITE = 1
+MKSYS_FILEMONIKER = 2
+MKSYS_ANTIMONIKER = 3
+MKSYS_ITEMMONIKER = 4
+MKSYS_POINTERMONIKER = 5
+MKSYS_CLASSMONIKER = 7
+MKSYS_OBJREFMONIKER = 8
+MKSYS_SESSIONMONIKER = 9
+MKSYS_LUAMONIKER = 10
 
 _WSTRING = c_wchar_p
 

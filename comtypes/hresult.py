@@ -102,6 +102,17 @@ def HRESULT_FROM_WIN32(x: int) -> int:
 # to indicate failure across these APIs.
 RPC_S_SERVER_UNAVAILABLE = -2147023174  # 0x800706BA (WIN32: 1722 0x6BA)
 
+# Structured-storage errors referenced by the storage/stream
+# definitions and tests; the full STG_E_*/STG_S_* family is not
+# imported wholesale.
+# https://learn.microsoft.com/en-us/windows/win32/stg/stg-e-constants
+STG_E_INVALIDFUNCTION = -2147287039  # 0x80030001
+STG_E_FILENOTFOUND = -2147287038  # 0x80030002
+STG_E_PATHNOTFOUND = -2147287037  # 0x80030003
+STG_E_ACCESSDENIED = -2147287035  # 0x80030005
+STG_E_INVALIDPOINTER = -2147287031  # 0x80030009
+STG_E_INVALIDFLAG = -2147286785  # 0x800300FF
+
 
 ################################################################
 # signed32bithex

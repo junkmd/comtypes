@@ -10,7 +10,7 @@ import comtypes.client
 from comtypes import GUID, CoCreateInstance, IPersist, hresult, persist, shelllink
 from comtypes.automation import VARIANT
 from comtypes.storage import IStorage
-from comtypes.stream import IStream
+from comtypes.stream import STGC_DEFAULT, STREAM_SEEK_SET, IStream
 from comtypes.test.find_memleak import find_memleak
 
 # Generated definitions, to pin the static ones against. The static
@@ -21,9 +21,6 @@ with contextlib.redirect_stdout(None):  # suppress warnings
     comtypes.client.GetModule("inked.dll")
 from comtypes.gen import INKEDLib as inkedlib
 from comtypes.gen.MSVidCtlLib import IPersistStream as _GenIPersistStream
-
-STGC_DEFAULT = 0
-STREAM_SEEK_SET = 0
 
 _ole32 = OleDLL("ole32")
 
