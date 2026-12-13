@@ -5,18 +5,26 @@
   IPersistPropertyBag
   IPropertyBag2
   IPersistPropertyBag2
+  IPersistStream
+  IPersistStorage
+
+`IPersistStream` and `IPersistStorage` are opt-in static definitions:
+they are not registered as known symbols yet, so generated modules
+keep their own classes; import them from here explicitly.
 
 The 'DictPropertyBag' class is a class implementing the IPropertyBag
 interface, useful in client code.
 """
 
 from ctypes import POINTER, Structure, byref, c_int, c_ulong, c_ushort, c_wchar_p
-from ctypes.wintypes import BOOL, DWORD, WORD
+from ctypes.wintypes import BOOL, DWORD, ULARGE_INTEGER, WORD
 from typing import TYPE_CHECKING, Any
 
 from comtypes import COMMETHOD, GUID, HRESULT, IPersist, IUnknown
 from comtypes.automation import VARIANT, tagEXCEPINFO
 from comtypes.malloc import _CoTaskMemFree
+from comtypes.storage import IStorage as _IStorage
+from comtypes.stream import IStream as _IStream
 
 if TYPE_CHECKING:
     from comtypes import hints  # type: ignore
@@ -269,6 +277,72 @@ class IPersistFile(IPersist):
         def Load(self, pszFileName: str, dwMode: int) -> hints.Hresult: ...
         def Save(self, pszFileName: str, fRemember: bool) -> hints.Hresult: ...
         def SaveCompleted(self, pszFileName: str) -> hints.Hresult: ...
+
+
+class IPersistStream(IPersist):
+    """Saves and loads objects that use a simple serial stream.
+
+    https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ipersiststream
+    """
+
+    _iid_ = GUID("{00000109-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+    _methods_ = [
+        COMMETHOD([], HRESULT, "IsDirty"),
+        COMMETHOD([], HRESULT, "Load", (["in"], POINTER(_IStream), "pstm")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Save",
+            (["in"], POINTER(_IStream), "pstm"),
+            (["in"], BOOL, "fClearDirty"),
+        ),
+        COMMETHOD(
+            [], HRESULT, "GetSizeMax", (["out"], POINTER(ULARGE_INTEGER), "pcbSize")
+        ),
+    ]
+
+    if TYPE_CHECKING:
+
+        def IsDirty(self) -> hints.Hresult: ...
+        def Load(self, pstm: _IStream) -> hints.Hresult: ...
+        def Save(self, pstm: _IStream, fClearDirty: bool) -> hints.Hresult: ...
+        def GetSizeMax(self) -> int: ...
+
+
+class IPersistStorage(IPersist):
+    """Saves and loads objects that use structured storage.
+
+    https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ipersiststorage
+    """
+
+    _iid_ = GUID("{0000010A-0000-0000-C000-000000000046}")
+    _idlflags_ = []
+    _methods_ = [
+        COMMETHOD([], HRESULT, "IsDirty"),
+        COMMETHOD([], HRESULT, "InitNew", (["in"], POINTER(_IStorage), "pstg")),
+        COMMETHOD([], HRESULT, "Load", (["in"], POINTER(_IStorage), "pstg")),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "Save",
+            (["in"], POINTER(_IStorage), "pstgSave"),
+            (["in"], BOOL, "fSameAsLoad"),
+        ),
+        COMMETHOD(
+            [], HRESULT, "SaveCompleted", (["in"], POINTER(_IStorage), "pstgNew")
+        ),
+        COMMETHOD([], HRESULT, "HandsOffStorage"),
+    ]
+
+    if TYPE_CHECKING:
+
+        def IsDirty(self) -> hints.Hresult: ...
+        def InitNew(self, pstg: _IStorage) -> hints.Hresult: ...
+        def Load(self, pstg: _IStorage) -> hints.Hresult: ...
+        def Save(self, pstgSave: _IStorage, fSameAsLoad: bool) -> hints.Hresult: ...
+        def SaveCompleted(self, pstgNew: _IStorage | None) -> hints.Hresult: ...
+        def HandsOffStorage(self) -> hints.Hresult: ...
 
 
 from comtypes import COMObject
