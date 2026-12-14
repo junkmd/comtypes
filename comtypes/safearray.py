@@ -24,6 +24,40 @@ _P = ParamSpec("_P")
 _safearray_type_cache = {}
 
 
+def _validate_array_array(vartype, itemtype, value):
+    """Reject an `array.array` whose elements cannot be copied bitwise
+    into a SAFEARRAY of `itemtype`.
+
+    The copy in `create()` is a `memmove` of
+    ``len(value) * sizeof(itemtype)`` bytes, so an unchecked typecode
+    over-reads the input buffer (smaller elements), silently truncates
+    and misaligns elements (larger elements), or reinterprets bits
+    (same size, different meaning, including sign).  For element types
+    that own resources (BSTR, VARIANT, interface pointers, records),
+    a bitwise copy would also duplicate each element's ownership
+    obligation.  Only the plain numeric VARTYPEs in
+    `_vartype_to_arraycodes` accept `array.array`; everything else
+    must go through the list/tuple path, where each element is
+    assigned (and its obligation duplicated) individually.
+    """
+    arraycodes = _vartype_to_arraycodes.get(vartype)
+    if arraycodes is None:
+        raise TypeError(
+            f"array.array cannot be used to create a SAFEARRAY of "
+            f"{itemtype.__name__}; pass a list or tuple instead"
+        )
+    # The itemsize check is a secondary guard: typecode correspondence
+    # is the primary rule, but if the platform's typecode sizes ever
+    # diverge from the element type, fail instead of over-reading.
+    if value.typecode not in arraycodes or value.itemsize != sizeof(itemtype):
+        expected = " or ".join(repr(code) for code in arraycodes)
+        raise TypeError(
+            f"array.array typecode {value.typecode!r} is not compatible "
+            f"with SAFEARRAY element type {itemtype.__name__}; expected "
+            f"typecode {expected}, or pass a list or tuple instead"
+        )
+
+
 class _SafeArrayAsNdArrayContextManager:
     """Context manager allowing safe arrays to be extracted as ndarrays.
 
@@ -113,8 +147,12 @@ def _make_safearray_type(itemtype):
 
             Python lists, tuples, and array.array instances containing
             compatible item types can be passed to create
-            one-dimensional arrays.  To create multidimensional arrays,
-            numpy arrays must be passed.
+            one-dimensional arrays.  An array.array is only accepted
+            when its typecode corresponds to the element type (for
+            example "l" or "i" for c_long); element types that own
+            resources, such as BSTR, VARIANT, interface pointers, and
+            records, do not accept array.array at all.  To create
+            multidimensional arrays, numpy arrays must be passed.
             """
             if cls._vartype_ == VT_HRESULT:
                 raise TypeError(
@@ -134,15 +172,22 @@ def _make_safearray_type(itemtype):
             # For VT_RECORD, extra must be a pointer to an IRecordInfo
             # describing the record.
 
+            # Validate before allocating, so a rejected array.array
+            # neither allocates a SAFEARRAY nor is read out of bounds.
+            # The element count is captured once and used for both the
+            # allocation and the copy length.
+            count = len(value)
+            if isinstance(value, array.array):
+                _validate_array_array(cls._vartype_, cls._itemtype_, value)
+
             # XXX How to specify the lbound (3. parameter to CreateVectorEx)?
             # XXX How to write tests for lbound != 0?
             with cls._create_locked(
-                SafeArrayCreateVectorEx, cls._vartype_, 0, len(value), extra
+                SafeArrayCreateVectorEx, cls._vartype_, 0, count, extra
             ) as (self, ptr):
                 if isinstance(value, array.array):
-                    addr, n = value.buffer_info()
-                    nbytes = len(value) * sizeof(cls._itemtype_)
-                    memmove(ptr, addr, nbytes)
+                    addr, _ = value.buffer_info()
+                    memmove(ptr, addr, count * sizeof(cls._itemtype_))
                 else:
                     for index, item in enumerate(value):
                         ptr[index] = item
@@ -682,6 +727,7 @@ from comtypes._automation import (
     VT_RECORD,
     VT_UNKNOWN,
     _ctype_to_vartype,
+    _vartype_to_arraycodes,
     tagCY,
     tagDEC,
 )

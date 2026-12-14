@@ -363,119 +363,47 @@ class SafeArrayCreateFromArrayArrayTestCase(unittest.TestCase):
         finally:
             SafeArrayDestroy(sa)
 
-    def test_mismatched_typecodes_characterization(self):
-        # CHARACTERIZATION: none of these is rejected; the bits are
-        # truncated, reinterpreted, or sign-flipped instead.
+    def test_mismatched_typecodes_rejected(self):
         cases = [
-            # Larger elements: only the low half of the double is copied.
-            (array.array("d", [1.0]), (0,)),
+            # Smaller elements: used to over-read the input buffer.
+            array.array("b", [1, 2, 3, 4]),
+            # Larger elements: only the low half of the double was copied.
+            array.array("d", [1.0]),
             # Same size, different meaning: float bits read as a long.
-            (array.array("f", [1.0]), (1065353216,)),
+            array.array("f", [1.0]),
             # Same size, different sign: 2**31 read as a negative long.
-            (array.array("L", [2**31]), (-(2**31),)),
+            array.array("L", [2**31]),
             # Empty, but the typecode still does not match.
-            (array.array("b", []), ()),
+            array.array("b", []),
         ]
-        for value, expected in cases:
+        for value in cases:
             with self.subTest(typecode=value.typecode, values=list(value)):
-                sa = _midlSAFEARRAY(c_long).create(value)
-                try:
-                    self.assert_elements(
-                        sa,
-                        expected,
-                        msg=(
-                            "CHARACTERIZATION: failure is expected; the "
-                            f"typecode {value.typecode!r} does not match the "
-                            "c_long element type, so once create() validates "
-                            "typecodes this should raise TypeError instead "
-                            f"of returning {expected!r}."
-                        ),
-                    )
-                finally:
-                    SafeArrayDestroy(sa)
+                with self.assertRaises(TypeError):
+                    _midlSAFEARRAY(c_long).create(value)
 
-    @unittest.skip("CHARACTERIZATION: smaller elements over-read the buffer")
-    def test_smaller_typecode_characterization(self):
-        # Smaller elements: four 1-byte elements are copied as four
-        # 4-byte elements, so 12 bytes past the end of the input buffer
-        # are read. Not run: the result is whatever heap data follows
-        # the buffer, and the read itself can fault. Once create()
-        # validates typecodes, this should raise TypeError.
-        _midlSAFEARRAY(c_long).create(array.array("b", [1, 2, 3, 4]))
-
-    def test_owning_element_type_characterization(self):
+    def test_owning_element_types_rejected(self):
         # Integers must not become BSTR/VARIANT/interface pointers:
         # destroying the array would free addresses nobody allocated,
         # or free the same obligation twice.
-        sa = _midlSAFEARRAY(BSTR).create(array.array("Q", [0, 0]))
-        try:
-            self.assert_elements(
-                sa,
-                (None, None),
-                msg=(
-                    "CHARACTERIZATION: failure is expected; integers must "
-                    "not become BSTR pointers, so once create() validates "
-                    "typecodes this should raise TypeError and BSTR "
-                    "elements should be supplied as a list/tuple of strings."
-                ),
-            )
-        finally:
-            SafeArrayDestroy(sa)
+        for itemtype in (BSTR, VARIANT, POINTER(IUnknown)):
+            with self.subTest(itemtype=itemtype):
+                with self.assertRaises(TypeError):
+                    _midlSAFEARRAY(itemtype).create(array.array("Q", [0, 0]))
 
-    def test_structured_scalar_element_types_characterization(self):
+    def test_structured_scalar_element_types_rejected(self):
         # VARIANT_BOOL and CY have list/tuple conversions; their raw
         # underlying representations are not accepted via array.array.
-        sa = _midlSAFEARRAY(VARIANT_BOOL).create(array.array("h", [-1, 0]))
-        try:
-            self.assert_elements(
-                sa,
-                (True, False),
-                msg=(
-                    "CHARACTERIZATION: failure is expected; the raw "
-                    "VARIANT_BOOL representation should not be accepted "
-                    "via array.array, so once create() validates typecodes "
-                    "this should raise TypeError and bool elements should "
-                    "be supplied as a list/tuple."
-                ),
-            )
-        finally:
-            SafeArrayDestroy(sa)
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(VARIANT_BOOL).create(array.array("h", [-1, 0]))
+        with self.assertRaises(TypeError):
+            _midlSAFEARRAY(tagCY).create(array.array("q", [1234500]))
 
-        sa = _midlSAFEARRAY(tagCY).create(array.array("q", [1234500]))
-        try:
-            self.assert_elements(
-                sa,
-                (Decimal("123.45"),),
-                msg=(
-                    "CHARACTERIZATION: failure is expected; the raw CY "
-                    "representation should not be accepted via array.array, "
-                    "so once create() validates typecodes this should "
-                    "raise TypeError and CY elements should be supplied "
-                    "as a list/tuple of Decimal."
-                ),
-            )
-        finally:
-            SafeArrayDestroy(sa)
-
-    def test_mismatch_through_other_entrances_characterization(self):
+    def test_rejection_through_other_entrances(self):
         # from_param and slot assignment funnel into create(), so the
         # same validation must apply there.
         sa_type = _midlSAFEARRAY(c_long)
-        sa = sa_type.from_param(array.array("f", [1.0]))
-        try:
-            # `from_param` returns an owning wrapper; `del` destroys it.
-            self.assert_elements(
-                sa,
-                (1065353216,),
-                msg=(
-                    "CHARACTERIZATION: failure is expected; from_param "
-                    "funnels into create(), so once create() validates "
-                    "typecodes this should raise TypeError instead of "
-                    "reinterpreting float bits as a long."
-                ),
-            )
-        finally:
-            del sa
+        with self.assertRaises(TypeError):
+            sa_type.from_param(array.array("f", [1.0]))
 
         # A pointer to an (initially NULL) SAFEARRAY slot, as a COM
         # server would receive for an [in, out] parameter.
@@ -483,19 +411,22 @@ class SafeArrayCreateFromArrayArrayTestCase(unittest.TestCase):
         slot[0] = [11, 22]
         try:
             self.assert_elements(slot[0], (11, 22))
-            slot[0] = array.array("f", [1.0])
-            self.assert_elements(
-                slot[0],
-                (1065353216,),
-                msg=(
-                    "CHARACTERIZATION: failure is expected; slot "
-                    "assignment funnels into create(), so once create() "
-                    "validates typecodes this assignment should raise "
-                    "TypeError and leave the slot holding (11, 22)."
-                ),
-            )
+            with self.assertRaises(TypeError):
+                slot[0] = array.array("f", [1.0])
+            # The rejected assignment leaves the slot untouched.
+            self.assert_elements(slot[0], (11, 22))
         finally:
             SafeArrayDestroy(slot[0])
+
+    def test_rejection_allocates_nothing(self):
+        sa_type = _midlSAFEARRAY(c_long)
+
+        def func():
+            with self.assertRaises(TypeError):
+                sa_type.create(array.array("f", [1.0]))
+
+        bytes = find_memleak(func, target="mallocspy")
+        self.assertFalse(bytes, "Leaks %d bytes" % bytes)
 
 
 if __name__ == "__main__":
