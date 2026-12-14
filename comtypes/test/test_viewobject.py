@@ -1,11 +1,12 @@
 import contextlib
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL
+from ctypes import POINTER, OleDLL, c_void_p, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
-from comtypes import IUnknown
+from comtypes import CLSCTX_LOCAL_SERVER, IUnknown
+from comtypes.malloc import _CoTaskMemFree
 from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
@@ -13,6 +14,7 @@ from comtypes.viewobject import (
     IViewObject,
     IViewObject2,
     IViewObjectEx,
+    tagPALETTEENTRY,
 )
 
 comtypes.client.GetModule("inked.dll")
@@ -22,9 +24,26 @@ with contextlib.redirect_stdout(None):  # suppress warnings
 import comtypes.gen.INKEDLib as inkedlib
 import comtypes.gen.MSHTML as mshtml
 
+ComtypesCppTestSrvLib_GUID = "{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}"
+
+try:
+    comtypes.client.GetModule((ComtypesCppTestSrvLib_GUID, 1, 0, 0))
+    IMPORT_FAILED = False
+except (ImportError, OSError):
+    # Server type library not registered; tests depending on it will be skipped.
+    IMPORT_FAILED = True
+
 
 def create_html_document() -> IUnknown:
     return comtypes.client.CreateObject(mshtml.HTMLDocument)
+
+
+def create_view_object(interface):
+    return comtypes.client.CreateObject(
+        "Comtypes.ViewObjectTest",
+        clsctx=CLSCTX_LOCAL_SERVER,
+        interface=interface,
+    )
 
 
 _ole32 = OleDLL("ole32")
@@ -49,6 +68,29 @@ class Test_IViewObject(unittest.TestCase):
         cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
         self.assertIsInstance(cookie, int)
         vo.Unfreeze(cookie)
+
+    @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
+    def test_GetColorSet(self):
+        vo = create_view_object(IViewObject)
+        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
+        self.assertTrue(palette)
+        try:
+            contents = palette.contents
+            self.assertEqual(contents.palVersion, 0x300)
+            self.assertEqual(contents.palNumEntries, 2)
+            raw = ctypes.string_at(
+                ctypes.addressof(contents) + 4, 2 * sizeof(tagPALETTEENTRY)
+            )
+            self.assertEqual(raw, bytes([10, 20, 30, 0, 200, 150, 100, 1]))
+            pointer_value = ctypes.cast(contents.palPalEntry, c_void_p).value
+            self.assertEqual(
+                pointer_value,
+                int.from_bytes(raw[: sizeof(c_void_p)], "little"),
+                msg="after the layout fix, the entries are read inline",
+            )
+            self.assertNotEqual(pointer_value, ctypes.addressof(contents) + 4)
+        finally:
+            _CoTaskMemFree(ctypes.cast(palette, c_void_p))
 
     def test_Draw(self):
         # https://learn.microsoft.com/en-us/windows/win32/api/ole/nf-ole-iviewobject-draw
