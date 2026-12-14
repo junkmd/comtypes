@@ -36,14 +36,11 @@ class tagLOGPALETTE(Structure):
     _fields_ = [
         ("palVersion", c_ushort),
         ("palNumEntries", c_ushort),
-        ("palPalEntry", POINTER(tagPALETTEENTRY)),
+        ("palPalEntry", tagPALETTEENTRY * 1),
     ]
 
 
-if X64_PYTHON:
-    assert sizeof(tagLOGPALETTE) == 12, sizeof(tagLOGPALETTE)
-else:
-    assert sizeof(tagLOGPALETTE) == 8, sizeof(tagLOGPALETTE)
+assert sizeof(tagLOGPALETTE) == 8, sizeof(tagLOGPALETTE)
 assert alignment(tagLOGPALETTE) == 2, alignment(tagLOGPALETTE)
 
 
