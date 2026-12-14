@@ -1,12 +1,21 @@
 import contextlib
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL, alignment, sizeof
+from ctypes import POINTER, OleDLL, alignment, byref, c_void_p, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
 from comtypes import CLSCTX_LOCAL_SERVER, COMError, IUnknown, hresult
-from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
+from comtypes.test.gdi_helper import (
+    _CreatePalette,
+    _DeleteObject,
+    _GdiFlush,
+    _RealizePalette,
+    _SelectPalette,
+    _SetPixel,
+    create_image_rendering_dc,
+    palette_index,
+)
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
     DVASPECT_THUMBNAIL,
@@ -91,6 +100,29 @@ class Test_IViewObject(unittest.TestCase):
         self.assertEqual((aspect, advf), (DVASPECT_THUMBNAIL, ADVF_NODATA))
         self.assertFalse(sink)
 
+    def test_Advise_sink_round_trip(self):
+        # A second double stands in for the sink: on this branch
+        # IAdviseSink is still a fake IUnknown alias, so what can be
+        # pinned is retention and identity, not sink callbacks.  The
+        # double AddRefs the sink on SetAdvise and again on
+        # GetAdvise; clearing the connection releases its reference.
+        vo = create_view_object(IViewObject)
+        sink_obj = create_view_object(IUnknown)
+        vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, sink_obj)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_CONTENT, ADVF_PRIMEFIRST))
+        self.assertTrue(sink)
+        # Identity is compared through IUnknown: the returned sink
+        # pointer is for IAdviseSink, a different interface pointer
+        # on the same object.
+        self.assertEqual(
+            ctypes.cast(sink.QueryInterface(IUnknown), c_void_p).value,
+            ctypes.cast(sink_obj, c_void_p).value,
+        )
+        vo.SetAdvise(DVASPECT_CONTENT, 0, None)
+        _, _, sink = vo.GetAdvise()
+        self.assertFalse(sink)
+
     def test_Freeze_Unfreeze(self):
         vo = create_view_object(IViewObject)
         cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
@@ -155,6 +187,43 @@ class Test_IViewObject(unittest.TestCase):
             [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
             [(10, 20, 30, 0), (200, 150, 100, 1)],
         )
+
+    def test_GetColorSet_palette_draws(self):
+        # The returned palette is not just readable bytes: it can be
+        # handed to CreatePalette as-is and used to draw.  Draw a
+        # 2x2 image with one pixel per palette entry (plus repeats)
+        # and read the pixels back.
+        vo = create_view_object(IViewObject)
+        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
+        hpalette = _CreatePalette(byref(palette))
+        self.assertTrue(hpalette)
+        try:
+            width, height = 2, 2
+            with create_image_rendering_dc(0, width, height) as (hdc, bits, bmi, _):
+                old_palette = _SelectPalette(hdc, hpalette, False)
+                self.assertTrue(old_palette)
+                try:
+                    _RealizePalette(hdc)
+                    _SetPixel(hdc, 0, 0, palette_index(0))
+                    _SetPixel(hdc, 1, 0, palette_index(1))
+                    _SetPixel(hdc, 0, 1, palette_index(1))
+                    _SetPixel(hdc, 1, 1, palette_index(0))
+                    _GdiFlush()
+                    # 24bpp BGR, rows padded to a multiple of 4 bytes.
+                    stride = (width * 3 + 3) & ~3
+                    data = ctypes.string_at(bits, stride * height)
+                finally:
+                    _SelectPalette(hdc, old_palette, False)
+        finally:
+            _DeleteObject(hpalette)
+        # Entry 0 is RGB (10, 20, 30), entry 1 is RGB (200, 150, 100);
+        # in the DIB they appear as BGR triples.
+        entry0 = bytes([30, 20, 10])
+        entry1 = bytes([100, 150, 200])
+        self.assertEqual(data[0:3], entry0)
+        self.assertEqual(data[3:6], entry1)
+        self.assertEqual(data[stride : stride + 3], entry1)
+        self.assertEqual(data[stride + 3 : stride + 6], entry0)
 
 
 class Test_IViewObject_Draw(unittest.TestCase):

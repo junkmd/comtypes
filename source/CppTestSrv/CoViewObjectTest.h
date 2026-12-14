@@ -18,7 +18,11 @@
 //   passed across the process boundary does not denote the client's
 //   drawing surface.  Real drawing stays covered by the InkEdit test.
 // - GetColorSet returns a two-entry palette allocated with
-//   CoTaskMemAlloc; the caller owns it and frees it with CoTaskMemFree.
+//   CoTaskMemAlloc; the caller owns it and frees it with
+//   CoTaskMemFree (the Python wrapper copies and frees it).
+// - The double also implements IAdviseSink with no-op callbacks, so
+//   an instance can stand in for an advise sink in SetAdvise tests:
+//   marshaling the sink argument queries for IID_IAdviseSink.
 // - A non-NULL DVTARGETDEVICE is accepted and ignored, apart from a
 //   minimal tdSize check, so tests can pass one once the client-side
 //   structure definition matches the native layout.
@@ -37,7 +41,8 @@
 
 class CViewObjectTest : public CUnknown,
                         public IViewObjectTest,
-                        public IViewObject2
+                        public IViewObject2,
+                        public IAdviseSink
 {
 public:
 	static HRESULT CreateInstance(IUnknown* pUnknownOuter,
@@ -76,6 +81,13 @@ private:
 	                                    DVTARGETDEVICE* ptd,
 	                                    LPSIZEL lpsizel) ;
 
+	// Interface IAdviseSink (no-op callbacks)
+	virtual void __stdcall OnDataChange(FORMATETC* pFormatetc,
+	                                    STGMEDIUM* pStgmed) ;
+	virtual void __stdcall OnViewChange(DWORD dwAspect, LONG lindex) ;
+	virtual void __stdcall OnRename(IMoniker* pmk) ;
+	virtual void __stdcall OnSave() ;
+	virtual void __stdcall OnClose() ;
 
 	CViewObjectTest(IUnknown* pUnknownOuter) ;
 	virtual ~CViewObjectTest() ;

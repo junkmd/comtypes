@@ -90,6 +90,10 @@ HRESULT __stdcall CViewObjectTest::NondelegatingQueryInterface(const IID& iid,
 	{
 		return FinishQI(static_cast<IViewObject*>(this), ppv) ;
 	}
+	else if (iid == IID_IAdviseSink)
+	{
+		return FinishQI(static_cast<IAdviseSink*>(this), ppv) ;
+	}
 	return CUnknown::NondelegatingQueryInterface(iid, ppv) ;
 }
 
@@ -254,3 +258,23 @@ HRESULT __stdcall CViewObjectTest::GetExtent(DWORD dwDrawAspect, LONG lindex,
 	return S_OK ;
 }
 
+
+void __stdcall CViewObjectTest::OnDataChange(FORMATETC*, STGMEDIUM*)
+{
+}
+
+void __stdcall CViewObjectTest::OnViewChange(DWORD, LONG)
+{
+}
+
+void __stdcall CViewObjectTest::OnRename(IMoniker*)
+{
+}
+
+void __stdcall CViewObjectTest::OnSave()
+{
+}
+
+void __stdcall CViewObjectTest::OnClose()
+{
+}
