@@ -944,6 +944,8 @@ _arraycode_to_vartype = {
     "L": VT_UI4,
     "H": VT_UI2,
     "B": VT_UI1,
+    "q": VT_I8,
+    "Q": VT_UI8,
 }
 
 _ctype_to_vartype: dict[type["_CDataType"], int] = {

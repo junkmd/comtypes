@@ -3,6 +3,7 @@ Comtypes CHANGELOG
 
 Release 1.5.0
 --------------
+* ``VARIANT`` conversion now accepts ``array.array`` typecodes ``q`` and ``Q`` (64-bit integers), which previously raised ``KeyError``.
 * Bump GitHub Actions dependencies. By @junkmd.
 * Refactor enum member iteration in code generator namespaces. By @junkmd.
 * Expose inline typing metadata to type checkers. By @Robolightning.
