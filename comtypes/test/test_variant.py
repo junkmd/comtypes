@@ -358,6 +358,26 @@ class ArrayTest(unittest.TestCase):
             v.value = a
             self.assertEqual(v.value, (1, 1, 1, 1))
 
+    def test_int64_typecodes_characterization(self):
+        # CHARACTERIZATION: `q`/`Q` are missing from the typecode table,
+        # so VARIANT conversion raises KeyError even though direct
+        # SAFEARRAY creation from them works.
+        import array
+
+        for typecode in "qQ":
+            with self.subTest(typecode=typecode):
+                v = VARIANT()
+                with self.assertRaises(
+                    KeyError,
+                    msg=(
+                        "CHARACTERIZATION: failure is expected; once the "
+                        f"{typecode!r} typecode is added to the table, this "
+                        "should convert to a SAFEARRAY of 64-bit integers "
+                        "and v.value should be (1, 1, 1, 1)."
+                    ),
+                ):
+                    v.value = array.array(typecode, (1, 1, 1, 1))
+
 
 class UnsupportedVariantTestCase(unittest.TestCase):
     def _create_variant(self, vt: int) -> VARIANT:

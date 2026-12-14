@@ -1,7 +1,7 @@
 import array
 import datetime
 import unittest
-from ctypes import POINTER, c_long
+from ctypes import POINTER, c_long, c_longlong, c_ulong, c_ulonglong
 from decimal import Decimal
 
 from comtypes import BSTR, IUnknown
@@ -316,6 +316,51 @@ class SafeArrayCopyTestCase(unittest.TestCase):
             # But the plain pointer does not have this, so we must call
             # `SafeArrayDestroy` ourselves to free the memory.
             SafeArrayDestroy(copied)
+
+
+class SafeArrayCreateFromArrayArrayTestCase(unittest.TestCase):
+    """`create()` treatment of `array.array` inputs (issue #18).
+
+    The copy is a bitwise `memmove` sized by the element type, so a
+    mismatched typecode must not over-read the input buffer, truncate
+    elements, reinterpret bits, or duplicate the ownership obligation
+    of resource-owning elements.
+    """
+
+    def assert_elements(self, sa, expected, msg=None):
+        elements = sa[0]
+        self.assertEqual(len(elements), len(expected), msg=msg)
+        for index, (actual, element) in enumerate(zip(elements, expected)):
+            with self.subTest(index=index):
+                self.assertEqual(actual, element, msg=msg)
+
+    def test_matching_typecodes(self):
+        # The normal path, including the typecodes that reach the same
+        # element type through VT_INT/VT_UINT (`i`/`I`) and the 64-bit
+        # pair (`q`/`Q`).
+        cases = [
+            (c_long, "l", [11, 22, 33]),
+            (c_long, "i", [11, 22, 33]),
+            (c_ulong, "L", [11, 22, 33]),
+            (c_ulong, "I", [11, 22, 33]),
+            (c_longlong, "q", [11, -22, 33]),
+            (c_ulonglong, "Q", [11, 22, 33]),
+        ]
+        for itemtype, typecode, values in cases:
+            with self.subTest(itemtype=itemtype, typecode=typecode):
+                sa = _midlSAFEARRAY(itemtype).create(array.array(typecode, values))
+                try:
+                    self.assert_elements(sa, tuple(values))
+                finally:
+                    # `create()` leaves `_needsfree` false; destroy explicitly.
+                    SafeArrayDestroy(sa)
+
+    def test_matching_empty_array(self):
+        sa = _midlSAFEARRAY(c_long).create(array.array("l", []))
+        try:
+            self.assert_elements(sa, ())
+        finally:
+            SafeArrayDestroy(sa)
 
 
 if __name__ == "__main__":
