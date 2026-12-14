@@ -429,6 +429,21 @@ dispinterface IDispPutRefTest
 };
 
 
+// Interface IViewObjectTest
+// The default interface of the view-object test double.  The standard
+// IViewObject interface the double implements is not declared here
+// and is not listed in the coclass; it comes from oleidl.h and is
+// answered by QueryInterface only.
+[
+	object,
+	uuid(84C11F73-70C8-47D1-8B9B-F0D550E86369),
+	oleautomation
+]
+interface IViewObjectTest : IUnknown
+{
+	[propget] HRESULT Value([out, retval] long* result);
+};
+
 //
 // Component and type library descriptions
 //
@@ -676,5 +691,18 @@ library ComtypesCppTestSrvLib
 	coclass CoCArrayStructFieldTest
 	{
 		[default] interface ICArrayStructFieldTest ;
+	} ;
+
+	// CoViewObjectTest
+	// Component that implements the IViewObject test double.  Only the
+	// trivial default interface is listed; the standard IViewObject
+	// interface is answered by QueryInterface.
+	[
+		uuid(EF6BBFCB-C573-4D03-9095-2BAE6A0DA5B3),
+		helpstring("View object test component.")
+	]
+	coclass CoViewObjectTest
+	{
+		[default] interface IViewObjectTest ;
 	} ;
 } ;

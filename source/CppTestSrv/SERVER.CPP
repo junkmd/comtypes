@@ -21,6 +21,7 @@
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
 #include "CoCArrayStructFieldTest.h"
+#include "CoViewObjectTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -123,6 +124,12 @@ CFactoryData g_FactoryDataArray[] =
 		L"Fixed-size array record test component",
 		L"Comtypes.CArrayStructFieldTest.1",
 		L"Comtypes.CArrayStructFieldTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoViewObjectTest, CViewObjectTest::CreateInstance,
+		L"View object test component",
+		L"Comtypes.ViewObjectTest.1",
+		L"Comtypes.ViewObjectTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;
