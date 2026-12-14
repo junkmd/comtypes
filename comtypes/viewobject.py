@@ -3,17 +3,22 @@ from ctypes import (
     HRESULT,
     POINTER,
     Structure,
+    addressof,
     alignment,
     c_int,
     c_ubyte,
     c_ulong,
     c_ushort,
     c_void_p,
+    cast,
+    create_string_buffer,
     sizeof,
+    string_at,
 )
 from ctypes.wintypes import _RECTL, HDC, SIZEL, tagPOINT, tagRECT
 
 from comtypes import COMMETHOD, GUID, IUnknown
+from comtypes.GUID import _CoTaskMemFree
 
 X64_PYTHON = sizeof(POINTER(c_int)) * 8 == 64
 
@@ -42,6 +47,32 @@ class tagLOGPALETTE(Structure):
 
 assert sizeof(tagLOGPALETTE) == 8, sizeof(tagLOGPALETTE)
 assert alignment(tagLOGPALETTE) == 2, alignment(tagLOGPALETTE)
+
+
+def _logpalette_from_outparam(self):
+    # Copy-and-free: the caller of GetColorSet owns the returned
+    # palette and must free it with CoTaskMemFree.  Copy it into a
+    # Python-owned buffer and free the original here, so the caller
+    # receives a plain structure with no freeing obligation and no
+    # way to double-free.  A NULL palette (S_FALSE, no color set)
+    # becomes None.
+    if not self:
+        return None
+    try:
+        # palNumEntries is a WORD, so the copy is at most about
+        # 256 KB.  The header is 4 bytes, then the entries inline.
+        size = 4 + sizeof(tagPALETTEENTRY) * self.contents.palNumEntries
+        buffer = create_string_buffer(string_at(addressof(self.contents), size), size)
+        result = tagLOGPALETTE.from_buffer(buffer)
+        # Keep the buffer alive for as long as the result is used;
+        # entries beyond the first live in it past sizeof(result).
+        result._buffer = buffer
+        return result
+    finally:
+        _CoTaskMemFree(cast(self, c_void_p))
+
+
+POINTER(tagLOGPALETTE).__ctypes_from_outparam__ = _logpalette_from_outparam
 
 
 class tagDVTARGETDEVICE(Structure):
