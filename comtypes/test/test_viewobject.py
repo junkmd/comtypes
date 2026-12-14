@@ -71,17 +71,30 @@ class Test_IViewObject(unittest.TestCase):
 
     @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
     def test_GetColorSet(self):
+        # The double returns a real two-entry palette: palVersion 0x300,
+        # palNumEntries 2, entries (10, 20, 30, 0) and (200, 150, 100, 1)
+        # stored inline after the header, as in the native LOGPALETTE
+        # layout.  The current tagLOGPALETTE definition declares
+        # palPalEntry as a pointer, so the entries cannot be read through
+        # it: the entry bytes themselves are interpreted as an address.
+        # This pins that behavior; after the layout fix, the same test
+        # position reads the entries inline instead.
         vo = create_view_object(IViewObject)
         palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
         self.assertTrue(palette)
         try:
             contents = palette.contents
+            # The header fields are at the right offsets.
             self.assertEqual(contents.palVersion, 0x300)
             self.assertEqual(contents.palNumEntries, 2)
+            # The raw bytes after the header are the two entries.
             raw = ctypes.string_at(
                 ctypes.addressof(contents) + 4, 2 * sizeof(tagPALETTEENTRY)
             )
             self.assertEqual(raw, bytes([10, 20, 30, 0, 200, 150, 100, 1]))
+            # But through the definition, those bytes are a pointer
+            # value, not the entries.  Dereferencing it would fault;
+            # comparing the value pins the misreading.
             pointer_value = ctypes.cast(contents.palPalEntry, c_void_p).value
             self.assertEqual(
                 pointer_value,
@@ -90,6 +103,7 @@ class Test_IViewObject(unittest.TestCase):
             )
             self.assertNotEqual(pointer_value, ctypes.addressof(contents) + 4)
         finally:
+            # The caller owns the palette and frees it.
             _CoTaskMemFree(ctypes.cast(palette, c_void_p))
 
     def test_Draw(self):
