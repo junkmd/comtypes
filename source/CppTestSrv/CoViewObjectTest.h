@@ -1,5 +1,15 @@
 // CoViewObjectTest.h
-// Test double for OLE view objects (IViewObject for now).
+// Test double for OLE view objects (IViewObject and IViewObject2).
+//
+// IViewObjectEx is deliberately not implemented yet: it is declared
+// [local] in ocidl.idl, has no registered proxy/stub, and therefore
+// cannot be reached from this out-of-process server.  Covering it
+// needs an in-process component, which is a separate step.
+//
+// The double replaces the HTMLDocument (MSHTML) object the view-object
+// tests used before: it returns fixed, asymmetric values so that field
+// order, argument order and vtable slot mistakes are detectable, and it
+// keeps the advise setting and the freeze state between calls.
 //
 // Contract of the double (not a claim about real view objects):
 // - Only DVASPECT_CONTENT is supported.  Other aspects return
@@ -27,7 +37,7 @@
 
 class CViewObjectTest : public CUnknown,
                         public IViewObjectTest,
-                        public IViewObject
+                        public IViewObject2
 {
 public:
 	static HRESULT CreateInstance(IUnknown* pUnknownOuter,
@@ -60,6 +70,12 @@ private:
 	                                    IAdviseSink* pAdvSink) ;
 	virtual HRESULT __stdcall GetAdvise(DWORD* pdwAspect, DWORD* pAdvf,
 	                                    IAdviseSink** ppAdvSink) ;
+
+	// Interface IViewObject2
+	virtual HRESULT __stdcall GetExtent(DWORD dwDrawAspect, LONG lindex,
+	                                    DVTARGETDEVICE* ptd,
+	                                    LPSIZEL lpsizel) ;
+
 
 	CViewObjectTest(IUnknown* pUnknownOuter) ;
 	virtual ~CViewObjectTest() ;

@@ -5,10 +5,11 @@ from ctypes import POINTER, OleDLL, alignment, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
-from comtypes import CLSCTX_LOCAL_SERVER, IUnknown
+from comtypes import CLSCTX_LOCAL_SERVER, COMError, IUnknown, hresult
 from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
+    DVASPECT_THUMBNAIL,
     IAdviseSink,
     IViewObject,
     IViewObject2,
@@ -18,6 +19,10 @@ from comtypes.viewobject import (
 )
 
 comtypes.client.GetModule("inked.dll")
+# IViewObjectEx is declared [local] in ocidl.idl and has no registered
+# proxy/stub, so it cannot be served by the out-of-process test double
+# below; its tests still use HTMLDocument until an in-process double
+# exists.
 with contextlib.redirect_stdout(None):  # suppress warnings
     comtypes.client.GetModule("mshtml.tlb")
 
@@ -28,14 +33,22 @@ ComtypesCppTestSrvLib_GUID = "{07D2AEE5-1DF8-4D2C-953A-554ADFD25F99}"
 
 try:
     comtypes.client.GetModule((ComtypesCppTestSrvLib_GUID, 1, 0, 0))
+    import comtypes.gen.ComtypesCppTestSrvLib as ComtypesCppTestSrvLib
+
     IMPORT_FAILED = False
 except (ImportError, OSError):
     # Server type library not registered; tests depending on it will be skipped.
     IMPORT_FAILED = True
 
+# Constants the double's contract uses, not yet defined in comtypes.
+ADVF_NODATA = 1
+ADVF_PRIMEFIRST = 2
+DV_E_LINDEX = -2147221400  # 0x80040068
+OLE_E_NOCONNECTION = -2147221500  # 0x80040004
 
-def create_html_document() -> IUnknown:
-    return comtypes.client.CreateObject(mshtml.HTMLDocument)
+_ole32 = OleDLL("ole32")
+_OleRun = _ole32.OleRun
+_OleRun.argtypes = [POINTER(IUnknown)]
 
 
 def create_view_object(interface):
@@ -46,28 +59,79 @@ def create_view_object(interface):
     )
 
 
-_ole32 = OleDLL("ole32")
-_OleRun = _ole32.OleRun
-_OleRun.argtypes = [POINTER(IUnknown)]
+def create_html_document():
+    return comtypes.client.CreateObject(mshtml.HTMLDocument)
 
 
+@unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
+class Test_ViewObjectDouble(unittest.TestCase):
+    def test_premise(self):
+        # The coclass lists only its trivial default interface; the
+        # standard view-object interfaces are answered by QueryInterface.
+        obj = create_view_object(ComtypesCppTestSrvLib.IViewObjectTest)
+        self.assertEqual(obj.Value, 1234567)
+        self.assertTrue(obj.QueryInterface(IViewObject))
+        self.assertTrue(obj.QueryInterface(IViewObject2))
+
+
+@unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class Test_IViewObject(unittest.TestCase):
     def test_Advise_GetAdvise(self):
-        vo = create_html_document().QueryInterface(IViewObject)
-        # Test that we can clear any existing advise connection.
-        vo.SetAdvise(DVASPECT_CONTENT, 0, None)
-        # Verify that no advise connection is present.
+        vo = create_view_object(IViewObject)
         aspect, advf, sink = vo.GetAdvise()
-        self.assertIsInstance(aspect, int)
-        self.assertIsInstance(advf, int)
+        self.assertEqual((aspect, advf), (0, 0))
         self.assertIsInstance(sink, IAdviseSink)
         self.assertFalse(sink)  # A NULL com pointer evaluates to False.
+        vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, None)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_CONTENT, ADVF_PRIMEFIRST))
+        self.assertFalse(sink)
+        vo.SetAdvise(DVASPECT_THUMBNAIL, ADVF_NODATA, None)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_THUMBNAIL, ADVF_NODATA))
+        self.assertFalse(sink)
 
     def test_Freeze_Unfreeze(self):
-        vo = create_html_document().QueryInterface(IViewObject)
+        vo = create_view_object(IViewObject)
         cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
-        self.assertIsInstance(cookie, int)
+        self.assertEqual(cookie, 0x564F4652)
+        # Freezing again reports VIEW_S_ALREADYFROZEN, a success code, so
+        # the observable behaviour is the same cookie coming back.
+        self.assertEqual(vo.Freeze(DVASPECT_CONTENT, -1, None), cookie)
+        with self.assertRaises(COMError) as cm:
+            vo.Unfreeze(cookie + 1)
+        self.assertEqual(cm.exception.hresult, OLE_E_NOCONNECTION)
         vo.Unfreeze(cookie)
+        with self.assertRaises(COMError) as cm:
+            vo.Unfreeze(cookie)
+        self.assertEqual(cm.exception.hresult, OLE_E_NOCONNECTION)
+
+    def test_Freeze_invalid_lindex(self):
+        vo = create_view_object(IViewObject)
+        with self.assertRaises(COMError) as cm:
+            vo.Freeze(DVASPECT_CONTENT, 0, None)
+        self.assertEqual(cm.exception.hresult, DV_E_LINDEX)
+
+    def test_Draw_not_implemented(self):
+        # The double is out-of-process, so a client HDC does not denote a
+        # drawing surface there.  Real drawing is covered by the InkEdit
+        # test below; this only distinguishes the Draw slot from the
+        # neighbouring GetColorSet slot.
+        vo = create_view_object(IViewObject)
+        with self.assertRaises(COMError) as cm:
+            vo.Draw(
+                DVASPECT_CONTENT,  # dwDrawAspect
+                -1,  # lindex
+                None,  # pvAspect
+                None,  # ptd
+                None,  # hicTargetDev
+                None,  # hdcDraw
+                RECT(left=0, top=0, right=10, bottom=10),  # lprcBounds
+                None,  # lprcWBounds
+                None,  # pfnContinue
+                0,  # dwContinue
+            )
+        self.assertEqual(cm.exception.hresult, hresult.E_NOTIMPL)
 
     @unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
     def test_GetColorSet(self):
@@ -92,6 +156,8 @@ class Test_IViewObject(unittest.TestCase):
             [(10, 20, 30, 0), (200, 150, 100, 1)],
         )
 
+
+class Test_IViewObject_Draw(unittest.TestCase):
     def test_Draw(self):
         # https://learn.microsoft.com/en-us/windows/win32/api/ole/nf-ole-iviewobject-draw
         # It is necessary to use a valid HDC for the `Draw` method.
@@ -122,15 +188,18 @@ class Test_IViewObject(unittest.TestCase):
         self.assertEqual(gdi_data, b"\xff\x00\x00")
 
 
+@unittest.skipIf(IMPORT_FAILED, "This depends on the out of process COM-server.")
 class Test_IViewObject2(unittest.TestCase):
     def test_GetExtent(self):
-        vo = create_html_document().QueryInterface(IViewObject2)
+        vo = create_view_object(IViewObject2)
         size = vo.GetExtent(DVASPECT_CONTENT, -1, None)
-        self.assertTrue(size)
         self.assertIsInstance(size, SIZEL)
+        self.assertEqual((size.cx, size.cy), (1234, 567))
 
 
 class Test_IViewObjectEx(unittest.TestCase):
+    # Still on HTMLDocument: IViewObjectEx cannot be marshaled from
+    # the out-of-process double (see the mshtml.tlb import above).
     def test_GetRect(self):
         vo = create_html_document().QueryInterface(IViewObjectEx)
         rect = vo.GetRect(DVASPECT_CONTENT)
@@ -161,9 +230,8 @@ class Test_IViewObjectEx(unittest.TestCase):
 
 class Test_LOGPALETTE(unittest.TestCase):
     # The native layout is `WORD palVersion; WORD palNumEntries;
-    # PALETTEENTRY palPalEntry[1];` with the entries inline, so the
-    # size is 8 on both bitnesses and `palPalEntry` is a one-element
-    # array.
+    # PALETTEENTRY palPalEntry[1];` with the entries inline, so the size is
+    # 8 on both bitnesses and `palPalEntry` is a one-element array.
     def test_layout(self):
         self.assertEqual(sizeof(tagLOGPALETTE), 8)
         self.assertEqual(alignment(tagLOGPALETTE), 2)

@@ -1,5 +1,5 @@
 // CoViewObjectTest.cpp
-// Test double for OLE view objects (IViewObject for now).
+// Test double for OLE view objects (IViewObject and IViewObject2).
 // See CoViewObjectTest.h for the contract.
 //
 // Every fixed value is asymmetric or distinct from the values of the
@@ -81,6 +81,10 @@ HRESULT __stdcall CViewObjectTest::NondelegatingQueryInterface(const IID& iid,
 	if (iid == IID_IViewObjectTest)
 	{
 		return FinishQI(static_cast<IViewObjectTest*>(this), ppv) ;
+	}
+	else if (iid == IID_IViewObject2)
+	{
+		return FinishQI(static_cast<IViewObject2*>(this), ppv) ;
 	}
 	else if (iid == IID_IViewObject)
 	{
@@ -224,6 +228,29 @@ HRESULT __stdcall CViewObjectTest::GetAdvise(DWORD* pdwAspect, DWORD* pAdvf,
 	{
 		m_pAdvSink->AddRef() ;
 	}
+	return S_OK ;
+}
+
+HRESULT __stdcall CViewObjectTest::GetExtent(DWORD dwDrawAspect, LONG lindex,
+                                             DVTARGETDEVICE* ptd,
+                                             LPSIZEL lpsizel)
+{
+	if (lpsizel == NULL)
+	{
+		return E_POINTER ;
+	}
+	HRESULT hr = CheckAspectAndLindex(dwDrawAspect, lindex) ;
+	if (FAILED(hr))
+	{
+		return hr ;
+	}
+	hr = CheckTargetDevice(ptd) ;
+	if (FAILED(hr))
+	{
+		return hr ;
+	}
+	lpsizel->cx = 1234 ;
+	lpsizel->cy = 567 ;
 	return S_OK ;
 }
 
