@@ -28,3 +28,4 @@ Registration writes only each coclass's `CLSID` and ProgID keys under `HKEY_CLAS
 ## Current doubles
 
 - `Comtypes.InprocPersistTest` (`{D252AAD0-4901-4E30-8D68-4C0B7E77DDD9}`): an `IPersist` whose `GetClassID` returns its own CLSID, used as a smoke test of registration, activation, `QueryInterface` identity, and release against a real external DLL.
+- `Comtypes.InprocViewObjectTest` (`{393C890F-00A6-422A-9AC0-356620058FDD}`): a minimal real view object implementing `IViewObject`, declaring a two-entry palette through `GetColorSet` and drawing with exactly those colors in `Draw`.

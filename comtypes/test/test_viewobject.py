@@ -1,11 +1,12 @@
 import contextlib
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL
+from ctypes import POINTER, OleDLL, c_void_p, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
-from comtypes import IUnknown
+from comtypes import CLSCTX_INPROC_SERVER, IUnknown
+from comtypes.malloc import _CoTaskMemFree
 from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
@@ -13,6 +14,7 @@ from comtypes.viewobject import (
     IViewObject,
     IViewObject2,
     IViewObjectEx,
+    tagPALETTEENTRY,
 )
 
 comtypes.client.GetModule("inked.dll")
@@ -25,6 +27,25 @@ import comtypes.gen.MSHTML as mshtml
 
 def create_html_document() -> IUnknown:
     return comtypes.client.CreateObject(mshtml.HTMLDocument)
+
+
+def create_view_object(interface):
+    # The double lives in the in-process test server
+    # (source/CppTestSrvInproc); see its README for registration.
+    return comtypes.client.CreateObject(
+        "Comtypes.InprocViewObjectTest",
+        clsctx=CLSCTX_INPROC_SERVER,
+        interface=interface,
+    )
+
+
+try:
+    create_view_object(IViewObject)
+    INPROC_IMPORT_FAILED = False
+except OSError:
+    # In-process test server not registered; tests depending on it
+    # will be skipped.
+    INPROC_IMPORT_FAILED = True
 
 
 _ole32 = OleDLL("ole32")
@@ -49,6 +70,64 @@ class Test_IViewObject(unittest.TestCase):
         cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
         self.assertIsInstance(cookie, int)
         vo.Unfreeze(cookie)
+
+    @unittest.skipIf(
+        INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
+    )
+    def test_GetColorSet(self):
+        vo = create_view_object(IViewObject)
+        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
+        self.assertTrue(palette)
+        try:
+            contents = palette.contents
+            self.assertEqual(contents.palVersion, 0x300)
+            self.assertEqual(contents.palNumEntries, 2)
+            raw = ctypes.string_at(
+                ctypes.addressof(contents) + 4, 2 * sizeof(tagPALETTEENTRY)
+            )
+            self.assertEqual(raw, bytes([10, 20, 30, 0, 200, 150, 100, 1]))
+            pointer_value = ctypes.cast(contents.palPalEntry, c_void_p).value
+            self.assertEqual(
+                pointer_value,
+                int.from_bytes(raw[: sizeof(c_void_p)], "little"),
+                msg="after the layout fix, the entries are read inline",
+            )
+            self.assertNotEqual(pointer_value, ctypes.addressof(contents) + 4)
+        finally:
+            _CoTaskMemFree(ctypes.cast(palette, c_void_p))
+
+    @unittest.skipIf(
+        INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
+    )
+    def test_Draw_palette_colors(self):
+        # The double draws its left half with palette entry 0 and
+        # its right half with entry 1, the colors GetColorSet
+        # declares.
+        vo = create_view_object(IViewObject)
+        width, height = 2, 2
+        with create_image_rendering_dc(0, width, height) as (hdc, bits, bmi, _):
+            vo.Draw(
+                DVASPECT_CONTENT,
+                -1,
+                None,
+                None,
+                None,
+                hdc,
+                RECT(left=0, top=0, right=width, bottom=height),
+                None,
+                None,
+                0,
+            )
+            _GdiFlush()
+            stride = (width * 3 + 3) & ~3
+            rows = [
+                ctypes.string_at(bits + row * stride, width * 3)
+                for row in range(height)
+            ]
+        # DIB rows are bottom-up and pixels are BGR triples; both
+        # rows are the same here.
+        for row in rows:
+            self.assertEqual(row, bytes([30, 20, 10, 100, 150, 200]))
 
     def test_Draw(self):
         # https://learn.microsoft.com/en-us/windows/win32/api/ole/nf-ole-iviewobject-draw

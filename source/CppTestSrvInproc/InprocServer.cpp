@@ -7,13 +7,14 @@
 // source/CppTestSrv; the two servers share no code.
 //
 // Registration is through DllRegisterServer/DllUnregisterServer
-// (regsvr32), writing only this coclass's CLSID and ProgID keys.
+// (regsvr32), writing only these coclasses' CLSID and ProgID keys.
 
 #include <windows.h>
 #include <objbase.h>
 #include <strsafe.h>
 
 #include "InprocPersistTest.h"
+#include "InprocViewObjectTest.h"
 
 static HMODULE g_hModule = NULL;
 static LONG g_lockCount = 0;
@@ -23,9 +24,33 @@ void UnlockModule() { InterlockedDecrement(&g_lockCount); }
 
 namespace {
 
+struct CoclassEntry {
+    const CLSID *clsid;
+    const wchar_t *clsidString;
+    const wchar_t *progId;
+    const wchar_t *progIdVersion;
+    const wchar_t *description;
+    IUnknown *(*create)();
+};
+
+const CoclassEntry kCoclasses[] = {
+    {&CLSID_InprocPersistTest,
+     L"{D252AAD0-4901-4E30-8D68-4C0B7E77DDD9}",
+     L"Comtypes.InprocPersistTest", L"Comtypes.InprocPersistTest.1",
+     L"Comtypes Inproc Persist Test", CreateInprocPersistTest},
+    {&CLSID_InprocViewObjectTest,
+     L"{393C890F-00A6-422A-9AC0-356620058FDD}",
+     L"Comtypes.InprocViewObjectTest",
+     L"Comtypes.InprocViewObjectTest.1",
+     L"Comtypes Inproc View Object Test", CreateInprocViewObjectTest},
+};
+
 class CFactory : public IClassFactory {
   public:
-    CFactory() : m_refCount(1) { LockModule(); }
+    explicit CFactory(const CoclassEntry *entry)
+        : m_refCount(1), m_entry(entry) {
+        LockModule();
+    }
 
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) {
         if (ppv == NULL)
@@ -56,7 +81,7 @@ class CFactory : public IClassFactory {
         *ppv = NULL;
         if (pUnkOuter != NULL)
             return CLASS_E_NOAGGREGATION;
-        IUnknown *object = CreateInprocPersistTest();
+        IUnknown *object = m_entry->create();
         HRESULT hr = object->QueryInterface(riid, ppv);
         object->Release();
         return hr;
@@ -73,6 +98,7 @@ class CFactory : public IClassFactory {
   private:
     ~CFactory() { UnlockModule(); }
     LONG m_refCount;
+    const CoclassEntry *m_entry;
 };
 
 HRESULT SetRegistryValue(HKEY root, const wchar_t *subKey,
@@ -90,11 +116,6 @@ HRESULT SetRegistryValue(HKEY root, const wchar_t *subKey,
     return result == ERROR_SUCCESS ? S_OK : HRESULT_FROM_WIN32(result);
 }
 
-const wchar_t *CLSID_KEY =
-    L"CLSID\\{D252AAD0-4901-4E30-8D68-4C0B7E77DDD9}";
-const wchar_t *PROGID_KEY = L"Comtypes.InprocPersistTest";
-const wchar_t *PROGID_VERSION_KEY = L"Comtypes.InprocPersistTest.1";
-const wchar_t *CLSID_STRING = L"{D252AAD0-4901-4E30-8D68-4C0B7E77DDD9}";
 
 } // namespace
 
@@ -110,9 +131,16 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppv) {
     if (ppv == NULL)
         return E_POINTER;
     *ppv = NULL;
-    if (rclsid != CLSID_InprocPersistTest)
+    const CoclassEntry *entry = NULL;
+    for (const CoclassEntry &candidate : kCoclasses) {
+        if (rclsid == *candidate.clsid) {
+            entry = &candidate;
+            break;
+        }
+    }
+    if (entry == NULL)
         return CLASS_E_CLASSNOTAVAILABLE;
-    CFactory *factory = new CFactory();
+    CFactory *factory = new CFactory(entry);
     HRESULT hr = factory->QueryInterface(riid, ppv);
     factory->Release();
     return hr;
@@ -127,50 +155,67 @@ STDAPI DllRegisterServer() {
     if (GetModuleFileNameW(g_hModule, dllPath, MAX_PATH) == 0)
         return HRESULT_FROM_WIN32(GetLastError());
 
-    wchar_t subKey[MAX_PATH];
-    HRESULT hr = SetRegistryValue(HKEY_CLASSES_ROOT, CLSID_KEY, NULL,
-                                  L"Comtypes Inproc Persist Test");
-    if (FAILED(hr))
-        return hr;
-    StringCchPrintfW(subKey, MAX_PATH, L"%s\\InprocServer32", CLSID_KEY);
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL, dllPath);
-    if (FAILED(hr))
-        return hr;
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, L"ThreadingModel",
-                          L"Apartment");
-    if (FAILED(hr))
-        return hr;
-    StringCchPrintfW(subKey, MAX_PATH, L"%s\\ProgID", CLSID_KEY);
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
-                          PROGID_VERSION_KEY);
-    if (FAILED(hr))
-        return hr;
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, PROGID_VERSION_KEY, NULL,
-                          L"Comtypes Inproc Persist Test");
-    if (FAILED(hr))
-        return hr;
-    StringCchPrintfW(subKey, MAX_PATH, L"%s\\CLSID", PROGID_VERSION_KEY);
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL, CLSID_STRING);
-    if (FAILED(hr))
-        return hr;
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, PROGID_KEY, NULL,
-                          L"Comtypes Inproc Persist Test");
-    if (FAILED(hr))
-        return hr;
-    StringCchPrintfW(subKey, MAX_PATH, L"%s\\CurVer", PROGID_KEY);
-    hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
-                          PROGID_VERSION_KEY);
-    if (FAILED(hr))
-        return hr;
-    StringCchPrintfW(subKey, MAX_PATH, L"%s\\CLSID", PROGID_KEY);
-    return SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL, CLSID_STRING);
+    for (const CoclassEntry &entry : kCoclasses) {
+        wchar_t clsidKey[MAX_PATH];
+        wchar_t subKey[MAX_PATH];
+        StringCchPrintfW(clsidKey, MAX_PATH, L"CLSID\\%s",
+                         entry.clsidString);
+        HRESULT hr = SetRegistryValue(HKEY_CLASSES_ROOT, clsidKey, NULL,
+                                      entry.description);
+        if (FAILED(hr))
+            return hr;
+        StringCchPrintfW(subKey, MAX_PATH, L"%s\\InprocServer32",
+                         clsidKey);
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL, dllPath);
+        if (FAILED(hr))
+            return hr;
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey,
+                              L"ThreadingModel", L"Apartment");
+        if (FAILED(hr))
+            return hr;
+        StringCchPrintfW(subKey, MAX_PATH, L"%s\\ProgID", clsidKey);
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
+                              entry.progIdVersion);
+        if (FAILED(hr))
+            return hr;
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, entry.progIdVersion,
+                              NULL, entry.description);
+        if (FAILED(hr))
+            return hr;
+        StringCchPrintfW(subKey, MAX_PATH, L"%s\\CLSID",
+                         entry.progIdVersion);
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
+                              entry.clsidString);
+        if (FAILED(hr))
+            return hr;
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, entry.progId, NULL,
+                              entry.description);
+        if (FAILED(hr))
+            return hr;
+        StringCchPrintfW(subKey, MAX_PATH, L"%s\\CurVer", entry.progId);
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
+                              entry.progIdVersion);
+        if (FAILED(hr))
+            return hr;
+        StringCchPrintfW(subKey, MAX_PATH, L"%s\\CLSID", entry.progId);
+        hr = SetRegistryValue(HKEY_CLASSES_ROOT, subKey, NULL,
+                              entry.clsidString);
+        if (FAILED(hr))
+            return hr;
+    }
+    return S_OK;
 }
 
 STDAPI DllUnregisterServer() {
-    // Delete only this coclass's keys; missing keys are not an
+    // Delete only these coclasses' keys; missing keys are not an
     // error, so unregistration is idempotent.
-    RegDeleteTreeW(HKEY_CLASSES_ROOT, CLSID_KEY);
-    RegDeleteTreeW(HKEY_CLASSES_ROOT, PROGID_VERSION_KEY);
-    RegDeleteTreeW(HKEY_CLASSES_ROOT, PROGID_KEY);
+    for (const CoclassEntry &entry : kCoclasses) {
+        wchar_t clsidKey[MAX_PATH];
+        StringCchPrintfW(clsidKey, MAX_PATH, L"CLSID\\%s",
+                         entry.clsidString);
+        RegDeleteTreeW(HKEY_CLASSES_ROOT, clsidKey);
+        RegDeleteTreeW(HKEY_CLASSES_ROOT, entry.progIdVersion);
+        RegDeleteTreeW(HKEY_CLASSES_ROOT, entry.progId);
+    }
     return S_OK;
 }
