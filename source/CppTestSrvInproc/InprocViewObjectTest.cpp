@@ -57,7 +57,8 @@ HRESULT CheckTargetDevice(const DVTARGETDEVICE *ptd) {
 // with palette entry 0 and its right half with entry 1.  That is
 // the smallest drawing that lets a test verify the declared
 // palette and the drawn colors agree.
-class CInprocViewObjectTest : public IViewObjectEx {
+class CInprocViewObjectTest : public IViewObjectEx,
+                              public IAdviseSink {
   public:
     CInprocViewObjectTest()
         : m_refCount(1), m_adviseAspect(0), m_advf(0), m_pAdvSink(NULL),
@@ -72,6 +73,11 @@ class CInprocViewObjectTest : public IViewObjectEx {
         if (riid == IID_IUnknown || riid == IID_IViewObject ||
             riid == IID_IViewObject2 || riid == IID_IViewObjectEx) {
             *ppv = static_cast<IViewObjectEx *>(this);
+            AddRef();
+            return S_OK;
+        }
+        if (riid == IID_IAdviseSink) {
+            *ppv = static_cast<IAdviseSink *>(this);
             AddRef();
             return S_OK;
         }
@@ -296,6 +302,18 @@ class CInprocViewObjectTest : public IViewObjectEx {
     }
 
 
+    // IAdviseSink callbacks are no-ops: an instance stands in for
+    // an advise sink in SetAdvise tests, where retention and
+    // identity are what is pinned.  The client-side IAdviseSink
+    // is still a fake IUnknown alias, so callbacks cannot be
+    // exercised from Python yet.
+    STDMETHODIMP_(void) OnDataChange(FORMATETC *, STGMEDIUM *) {}
+    STDMETHODIMP_(void) OnViewChange(DWORD, LONG) {}
+    STDMETHODIMP_(void) OnRename(IMoniker *) {}
+    STDMETHODIMP_(void) OnSave() {}
+    STDMETHODIMP_(void) OnClose() {}
+
+
   private:
     ~CInprocViewObjectTest() {
         if (m_pAdvSink != NULL)
@@ -314,5 +332,5 @@ class CInprocViewObjectTest : public IViewObjectEx {
 } // namespace
 
 IUnknown *CreateInprocViewObjectTest() {
-    return new CInprocViewObjectTest();
+    return static_cast<IViewObjectEx *>(new CInprocViewObjectTest());
 }

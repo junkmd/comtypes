@@ -1,11 +1,18 @@
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL, alignment, sizeof
+from ctypes import POINTER, OleDLL, alignment, byref, c_void_p, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
 from comtypes import CLSCTX_INPROC_SERVER, COMError, IUnknown
-from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
+from comtypes.test.gdi_helper import (
+    _CreatePalette,
+    _DeleteObject,
+    _GdiFlush,
+    _RealizePalette,
+    _SelectPalette,
+    create_image_rendering_dc,
+)
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
     DVASPECT_OPAQUE,
@@ -157,6 +164,70 @@ class Test_IViewObject(unittest.TestCase):
             [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
             [(10, 20, 30, 0), (200, 150, 100, 1)],
         )
+
+    def test_GetColorSet_palette_is_drawn(self):
+        # The container flow GetColorSet exists for: ask the object
+        # for its palette, realize it into the device context, then
+        # let the object draw.  The pixels must be the declared
+        # palette entries.
+        vo = create_view_object(IViewObject)
+        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
+        hpalette = _CreatePalette(byref(palette))
+        self.assertTrue(hpalette)
+        try:
+            width, height = 2, 2
+            with create_image_rendering_dc(0, width, height) as (
+                hdc,
+                bits,
+                bmi,
+                _,
+            ):
+                old_palette = _SelectPalette(hdc, hpalette, False)
+                _RealizePalette(hdc)
+                vo.Draw(
+                    DVASPECT_CONTENT,
+                    -1,
+                    None,
+                    None,
+                    None,
+                    hdc,
+                    RECT(left=0, top=0, right=width, bottom=height),
+                    None,
+                    None,
+                    0,
+                )
+                _GdiFlush()
+                stride = (width * 3 + 3) & ~3
+                rows = [
+                    ctypes.string_at(bits + row * stride, width * 3)
+                    for row in range(height)
+                ]
+                _SelectPalette(hdc, old_palette, False)
+        finally:
+            _DeleteObject(hpalette)
+        for row in rows:
+            self.assertEqual(row, bytes([30, 20, 10, 100, 150, 200]))
+
+    def test_Advise_sink_round_trip(self):
+        # A second double stands in for the sink; the client-side
+        # IAdviseSink is still a fake IUnknown alias, so retention
+        # and identity are what is pinned, not callbacks.
+        vo = create_view_object(IViewObject)
+        sink_obj = create_view_object(IUnknown)
+        vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, sink_obj)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_CONTENT, ADVF_PRIMEFIRST))
+        self.assertTrue(sink)
+        # Identity is compared through IUnknown: the returned sink
+        # pointer is for IAdviseSink, a different interface pointer
+        # on the same object.
+        self.assertEqual(
+            ctypes.cast(sink.QueryInterface(IUnknown), c_void_p).value,
+            ctypes.cast(sink_obj, c_void_p).value,
+        )
+        vo.SetAdvise(DVASPECT_CONTENT, 0, None)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertFalse(sink)
 
 
 class Test_IViewObject_Draw(unittest.TestCase):

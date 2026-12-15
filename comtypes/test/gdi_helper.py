@@ -49,6 +49,27 @@ _GdiFlush = _gdi32.GdiFlush
 _GdiFlush.argtypes = []
 _GdiFlush.restype = BOOL
 
+_CreatePalette = _gdi32.CreatePalette
+_CreatePalette.argtypes = (c_void_p,)  # const LOGPALETTE*
+_CreatePalette.restype = HGDIOBJ
+
+_SelectPalette = _gdi32.SelectPalette
+_SelectPalette.argtypes = (HDC, HGDIOBJ, BOOL)
+_SelectPalette.restype = HGDIOBJ
+
+_RealizePalette = _gdi32.RealizePalette
+_RealizePalette.argtypes = (HDC,)
+_RealizePalette.restype = UINT
+
+_SetPixel = _gdi32.SetPixel
+_SetPixel.argtypes = (HDC, INT, INT, DWORD)  # COLORREF, may be PALETTEINDEX
+_SetPixel.restype = DWORD
+
+
+def palette_index(index: int) -> int:
+    # PALETTEINDEX(i): a COLORREF naming a logical-palette entry.
+    return 0x01000000 | index
+
 
 class BITMAPINFOHEADER(Structure):
     _fields_ = [
