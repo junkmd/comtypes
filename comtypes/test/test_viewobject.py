@@ -1,32 +1,45 @@
-import contextlib
 import ctypes
 import unittest
 from ctypes import POINTER, OleDLL, alignment, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
-from comtypes import CLSCTX_INPROC_SERVER, IUnknown
+from comtypes import CLSCTX_INPROC_SERVER, COMError, IUnknown
 from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
+    DVASPECT_OPAQUE,
+    DVASPECT_THUMBNAIL,
+    DVASPECT_TRANSPARENT,
     IAdviseSink,
     IViewObject,
     IViewObject2,
     IViewObjectEx,
+    tagExtentInfo,
     tagLOGPALETTE,
     tagPALETTEENTRY,
 )
 
 comtypes.client.GetModule("inked.dll")
-with contextlib.redirect_stdout(None):  # suppress warnings
-    comtypes.client.GetModule("mshtml.tlb")
 
 import comtypes.gen.INKEDLib as inkedlib
-import comtypes.gen.MSHTML as mshtml
 
+# Constants the double's contract uses, not yet defined in comtypes.
+ADVF_NODATA = 1
+ADVF_PRIMEFIRST = 2
+DV_E_DVASPECT = -2147221397  # 0x8004006B
+DV_E_LINDEX = -2147221400  # 0x80040068
+OLE_E_NOCONNECTION = -2147221500  # 0x80040004
+VIEWSTATUS_OPAQUE = 1
+VIEWSTATUS_SOLIDBKGND = 2
+HITRESULT_OUTSIDE = 0
+HITRESULT_HIT = 3
+DVEXTENT_CONTENT = 0
+DVEXTENT_INTEGRAL = 1
 
-def create_html_document() -> IUnknown:
-    return comtypes.client.CreateObject(mshtml.HTMLDocument)
+_ole32 = OleDLL("ole32")
+_OleRun = _ole32.OleRun
+_OleRun.argtypes = [POINTER(IUnknown)]
 
 
 def create_view_object(interface):
@@ -41,64 +54,58 @@ def create_view_object(interface):
 
 try:
     create_view_object(IViewObject)
-    INPROC_IMPORT_FAILED = False
+    IMPORT_FAILED = False
 except OSError:
     # In-process test server not registered; tests depending on it
     # will be skipped.
-    INPROC_IMPORT_FAILED = True
+    IMPORT_FAILED = True
 
 
-_ole32 = OleDLL("ole32")
-_OleRun = _ole32.OleRun
-_OleRun.argtypes = [POINTER(IUnknown)]
+@unittest.skipIf(IMPORT_FAILED, "This depends on the in-process COM test server.")
+class Test_ViewObjectDouble(unittest.TestCase):
+    def test_premise(self):
+        obj = create_view_object(IViewObject)
+        self.assertTrue(obj.QueryInterface(IViewObject2))
+        self.assertTrue(obj.QueryInterface(IViewObjectEx))
 
 
 class Test_IViewObject(unittest.TestCase):
     def test_Advise_GetAdvise(self):
-        vo = create_html_document().QueryInterface(IViewObject)
-        # Test that we can clear any existing advise connection.
-        vo.SetAdvise(DVASPECT_CONTENT, 0, None)
-        # Verify that no advise connection is present.
+        vo = create_view_object(IViewObject)
         aspect, advf, sink = vo.GetAdvise()
-        self.assertIsInstance(aspect, int)
-        self.assertIsInstance(advf, int)
+        self.assertEqual((aspect, advf), (0, 0))
         self.assertIsInstance(sink, IAdviseSink)
         self.assertFalse(sink)  # A NULL com pointer evaluates to False.
+        vo.SetAdvise(DVASPECT_CONTENT, ADVF_PRIMEFIRST, None)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_CONTENT, ADVF_PRIMEFIRST))
+        self.assertFalse(sink)
+        vo.SetAdvise(DVASPECT_THUMBNAIL, ADVF_NODATA, None)
+        aspect, advf, sink = vo.GetAdvise()
+        self.assertEqual((aspect, advf), (DVASPECT_THUMBNAIL, ADVF_NODATA))
+        self.assertFalse(sink)
 
     def test_Freeze_Unfreeze(self):
-        vo = create_html_document().QueryInterface(IViewObject)
-        cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
-        self.assertIsInstance(cookie, int)
-        vo.Unfreeze(cookie)
-
-    @unittest.skipIf(
-        INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
-    )
-    def test_GetColorSet(self):
-        # The double returns a real two-entry palette: palVersion 0x300,
-        # palNumEntries 2, entries (10, 20, 30, 0) and (200, 150, 100, 1)
-        # stored inline after the header, as in the native LOGPALETTE
-        # layout.  The wrapper copies the palette and frees the
-        # original, so the result is a plain structure with no
-        # freeing obligation.
         vo = create_view_object(IViewObject)
-        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
-        self.assertIsInstance(palette, tagLOGPALETTE)
-        self.assertEqual(palette.palVersion, 0x300)
-        self.assertEqual(palette.palNumEntries, 2)
-        # The entries are inline; reading past the first one takes a
-        # cast of the field address to a longer array.
-        entries = (tagPALETTEENTRY * 2).from_address(
-            ctypes.addressof(palette.palPalEntry)
-        )
-        self.assertEqual(
-            [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
-            [(10, 20, 30, 0), (200, 150, 100, 1)],
-        )
+        cookie = vo.Freeze(DVASPECT_CONTENT, -1, None)
+        self.assertEqual(cookie, 0x564F4652)
+        # Freezing again reports VIEW_S_ALREADYFROZEN, a success code, so
+        # the observable behaviour is the same cookie coming back.
+        self.assertEqual(vo.Freeze(DVASPECT_CONTENT, -1, None), cookie)
+        with self.assertRaises(COMError) as cm:
+            vo.Unfreeze(cookie + 1)
+        self.assertEqual(cm.exception.hresult, OLE_E_NOCONNECTION)
+        vo.Unfreeze(cookie)
+        with self.assertRaises(COMError) as cm:
+            vo.Unfreeze(cookie)
+        self.assertEqual(cm.exception.hresult, OLE_E_NOCONNECTION)
 
-    @unittest.skipIf(
-        INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
-    )
+    def test_Freeze_invalid_lindex(self):
+        vo = create_view_object(IViewObject)
+        with self.assertRaises(COMError) as cm:
+            vo.Freeze(DVASPECT_CONTENT, 0, None)
+        self.assertEqual(cm.exception.hresult, DV_E_LINDEX)
+
     def test_Draw_palette_colors(self):
         # The double draws its left half with palette entry 0 and
         # its right half with entry 1, the colors GetColorSet
@@ -129,6 +136,30 @@ class Test_IViewObject(unittest.TestCase):
         for row in rows:
             self.assertEqual(row, bytes([30, 20, 10, 100, 150, 200]))
 
+    def test_GetColorSet(self):
+        # The double returns a real two-entry palette: palVersion 0x300,
+        # palNumEntries 2, entries (10, 20, 30, 0) and (200, 150, 100, 1)
+        # stored inline after the header, as in the native LOGPALETTE
+        # layout.  The wrapper copies the palette and frees the
+        # original, so the result is a plain structure with no
+        # freeing obligation.
+        vo = create_view_object(IViewObject)
+        palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
+        self.assertIsInstance(palette, tagLOGPALETTE)
+        self.assertEqual(palette.palVersion, 0x300)
+        self.assertEqual(palette.palNumEntries, 2)
+        # The entries are inline; reading past the first one takes a
+        # cast of the field address to a longer array.
+        entries = (tagPALETTEENTRY * 2).from_address(
+            ctypes.addressof(palette.palPalEntry)
+        )
+        self.assertEqual(
+            [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
+            [(10, 20, 30, 0), (200, 150, 100, 1)],
+        )
+
+
+class Test_IViewObject_Draw(unittest.TestCase):
     def test_Draw(self):
         # https://learn.microsoft.com/en-us/windows/win32/api/ole/nf-ole-iviewobject-draw
         # It is necessary to use a valid HDC for the `Draw` method.
@@ -159,48 +190,85 @@ class Test_IViewObject(unittest.TestCase):
         self.assertEqual(gdi_data, b"\xff\x00\x00")
 
 
+@unittest.skipIf(IMPORT_FAILED, "This depends on the in-process COM test server.")
 class Test_IViewObject2(unittest.TestCase):
     def test_GetExtent(self):
-        vo = create_html_document().QueryInterface(IViewObject2)
+        vo = create_view_object(IViewObject2)
         size = vo.GetExtent(DVASPECT_CONTENT, -1, None)
-        self.assertTrue(size)
         self.assertIsInstance(size, SIZEL)
+        self.assertEqual((size.cx, size.cy), (1234, 567))
 
 
+@unittest.skipIf(IMPORT_FAILED, "This depends on the in-process COM test server.")
 class Test_IViewObjectEx(unittest.TestCase):
+    # IViewObjectEx is declared [local] in ocidl.idl and has no
+    # registered proxy/stub, so only the in-process double can
+    # serve it.
     def test_GetRect(self):
-        vo = create_html_document().QueryInterface(IViewObjectEx)
-        rect = vo.GetRect(DVASPECT_CONTENT)
-        self.assertTrue(rect)
-        self.assertIsInstance(rect, RECT)
+        vo = create_view_object(IViewObjectEx)
+        for aspect in (DVASPECT_CONTENT, DVASPECT_OPAQUE):
+            with self.subTest(aspect=aspect):
+                rect = vo.GetRect(aspect)
+                self.assertEqual(
+                    (rect.left, rect.top, rect.right, rect.bottom),
+                    (10, 20, 310, 220),
+                )
+        with self.assertRaises(COMError) as cm:
+            vo.GetRect(DVASPECT_TRANSPARENT)
+        self.assertEqual(cm.exception.hresult, DV_E_DVASPECT)
 
     def test_GetViewStatus(self):
-        vo = create_html_document().QueryInterface(IViewObjectEx)
-        status = vo.GetViewStatus()
-        self.assertIsInstance(status, int)
+        vo = create_view_object(IViewObjectEx)
+        self.assertEqual(vo.GetViewStatus(), VIEWSTATUS_OPAQUE | VIEWSTATUS_SOLIDBKGND)
 
     def test_QueryHitPoint(self):
-        vo = create_html_document().QueryInterface(IViewObjectEx)
-        # It is assumed that the view is not transparent at the origin.
-        bounds = RECT(left=0, top=0, right=100, bottom=100)
-        loc = POINT(x=0, y=0)
-        hit = vo.QueryHitPoint(DVASPECT_CONTENT, bounds, loc, 0)
-        self.assertIsInstance(hit, int)
+        vo = create_view_object(IViewObjectEx)
+        bounds = RECT(left=10, top=20, right=310, bottom=220)
+        cases = [
+            (POINT(x=10, y=20), HITRESULT_HIT),
+            (POINT(x=309, y=219), HITRESULT_HIT),
+            (POINT(x=310, y=220), HITRESULT_OUTSIDE),
+            (POINT(x=9, y=20), HITRESULT_OUTSIDE),
+            (POINT(x=10, y=19), HITRESULT_OUTSIDE),
+        ]
+        for loc, expected in cases:
+            with self.subTest(loc=(loc.x, loc.y)):
+                self.assertEqual(
+                    vo.QueryHitPoint(DVASPECT_CONTENT, bounds, loc, 0), expected
+                )
 
     def test_QueryHitRect(self):
-        vo = create_html_document().QueryInterface(IViewObjectEx)
-        # It is assumed that the view is not transparent at the origin.
-        bounds = RECT(left=0, top=0, right=100, bottom=100)
-        loc = RECT(left=0, top=0, right=1, bottom=1)
-        hit = vo.QueryHitRect(DVASPECT_CONTENT, bounds, loc, 0)
-        self.assertIsInstance(hit, int)
+        vo = create_view_object(IViewObjectEx)
+        bounds = RECT(left=10, top=20, right=310, bottom=220)
+        cases = [
+            (RECT(left=0, top=0, right=11, bottom=21), HITRESULT_HIT),
+            (RECT(left=309, top=219, right=400, bottom=300), HITRESULT_HIT),
+            (RECT(left=310, top=20, right=400, bottom=220), HITRESULT_OUTSIDE),
+            (RECT(left=0, top=0, right=10, bottom=20), HITRESULT_OUTSIDE),
+        ]
+        for loc, expected in cases:
+            with self.subTest(loc=(loc.left, loc.top, loc.right, loc.bottom)):
+                self.assertEqual(
+                    vo.QueryHitRect(DVASPECT_CONTENT, bounds, loc, 0), expected
+                )
+
+    def test_GetNaturalExtent(self):
+        vo = create_view_object(IViewObjectEx)
+        info = tagExtentInfo(dwExtentMode=DVEXTENT_CONTENT)
+        self.assertEqual((info.cb, info.dwExtentMode), (sizeof(info), DVEXTENT_CONTENT))
+        size = vo.GetNaturalExtent(DVASPECT_CONTENT, -1, None, None, byref(info))
+        self.assertEqual((size.cx, size.cy), (4321, 765))
+        info = tagExtentInfo(
+            dwExtentMode=DVEXTENT_INTEGRAL, sizelProposed=SIZEL(111, 222)
+        )
+        size = vo.GetNaturalExtent(DVASPECT_CONTENT, -1, None, None, byref(info))
+        self.assertEqual((size.cx, size.cy), (111, 222))
 
 
 class Test_LOGPALETTE(unittest.TestCase):
     # The native layout is `WORD palVersion; WORD palNumEntries;
-    # PALETTEENTRY palPalEntry[1];` with the entries inline, so the
-    # size is 8 on both bitnesses and `palPalEntry` is a one-element
-    # array.
+    # PALETTEENTRY palPalEntry[1];` with the entries inline, so the size is
+    # 8 on both bitnesses and `palPalEntry` is a one-element array.
     def test_layout(self):
         self.assertEqual(sizeof(tagLOGPALETTE), 8)
         self.assertEqual(alignment(tagLOGPALETTE), 2)

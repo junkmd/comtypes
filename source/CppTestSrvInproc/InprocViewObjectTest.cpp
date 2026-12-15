@@ -1,6 +1,7 @@
 #include "InprocViewObjectTest.h"
 
 #include <oleidl.h>
+#include <ocidl.h>
 
 // {393C890F-00A6-422A-9AC0-356620058FDD}
 const CLSID CLSID_InprocViewObjectTest = {
@@ -56,7 +57,7 @@ HRESULT CheckTargetDevice(const DVTARGETDEVICE *ptd) {
 // with palette entry 0 and its right half with entry 1.  That is
 // the smallest drawing that lets a test verify the declared
 // palette and the drawn colors agree.
-class CInprocViewObjectTest : public IViewObject {
+class CInprocViewObjectTest : public IViewObjectEx {
   public:
     CInprocViewObjectTest()
         : m_refCount(1), m_adviseAspect(0), m_advf(0), m_pAdvSink(NULL),
@@ -68,8 +69,9 @@ class CInprocViewObjectTest : public IViewObject {
         if (ppv == NULL)
             return E_POINTER;
         *ppv = NULL;
-        if (riid == IID_IUnknown || riid == IID_IViewObject) {
-            *ppv = static_cast<IViewObject *>(this);
+        if (riid == IID_IUnknown || riid == IID_IViewObject ||
+            riid == IID_IViewObject2 || riid == IID_IViewObjectEx) {
+            *ppv = static_cast<IViewObjectEx *>(this);
             AddRef();
             return S_OK;
         }
@@ -200,6 +202,99 @@ class CInprocViewObjectTest : public IViewObject {
             m_pAdvSink->AddRef();
         return S_OK;
     }
+
+    STDMETHODIMP GetExtent(DWORD dwDrawAspect, LONG lindex,
+                           DVTARGETDEVICE *ptd, LPSIZEL lpsizel) {
+        if (lpsizel == NULL)
+            return E_POINTER;
+        HRESULT hr = CheckAspectAndLindex(dwDrawAspect, lindex);
+        if (FAILED(hr))
+            return hr;
+        hr = CheckTargetDevice(ptd);
+        if (FAILED(hr))
+            return hr;
+        lpsizel->cx = 1234;
+        lpsizel->cy = 567;
+        return S_OK;
+    }
+
+    STDMETHODIMP GetRect(DWORD dwAspect, LPRECTL pRect) {
+        if (pRect == NULL)
+            return E_POINTER;
+        if (dwAspect != DVASPECT_CONTENT && dwAspect != DVASPECT_OPAQUE)
+            return DV_E_DVASPECT;
+        pRect->left = 10;
+        pRect->top = 20;
+        pRect->right = 310;
+        pRect->bottom = 220;
+        return S_OK;
+    }
+
+    STDMETHODIMP GetViewStatus(DWORD *pdwStatus) {
+        if (pdwStatus == NULL)
+            return E_POINTER;
+        *pdwStatus = VIEWSTATUS_OPAQUE | VIEWSTATUS_SOLIDBKGND;
+        return S_OK;
+    }
+
+    STDMETHODIMP QueryHitPoint(DWORD dwAspect, LPCRECT pRectBounds,
+                               POINT ptlLoc, LONG /*lCloseHint*/,
+                               DWORD *pHitResult) {
+        if (pRectBounds == NULL || pHitResult == NULL)
+            return E_POINTER;
+        if (dwAspect != DVASPECT_CONTENT)
+            return DV_E_DVASPECT;
+        bool inside = ptlLoc.x >= pRectBounds->left &&
+                      ptlLoc.x < pRectBounds->right &&
+                      ptlLoc.y >= pRectBounds->top &&
+                      ptlLoc.y < pRectBounds->bottom;
+        *pHitResult = inside ? HITRESULT_HIT : HITRESULT_OUTSIDE;
+        return S_OK;
+    }
+
+    STDMETHODIMP QueryHitRect(DWORD dwAspect, LPCRECT pRectBounds,
+                              LPCRECT pRectLoc, LONG /*lCloseHint*/,
+                              DWORD *pHitResult) {
+        if (pRectBounds == NULL || pRectLoc == NULL ||
+            pHitResult == NULL)
+            return E_POINTER;
+        if (dwAspect != DVASPECT_CONTENT)
+            return DV_E_DVASPECT;
+        bool overlap = pRectLoc->left < pRectBounds->right &&
+                       pRectLoc->right > pRectBounds->left &&
+                       pRectLoc->top < pRectBounds->bottom &&
+                       pRectLoc->bottom > pRectBounds->top;
+        *pHitResult = overlap ? HITRESULT_HIT : HITRESULT_OUTSIDE;
+        return S_OK;
+    }
+
+    STDMETHODIMP GetNaturalExtent(DWORD dwAspect, LONG lindex,
+                                  DVTARGETDEVICE *ptd,
+                                  HDC /*hicTargetDev*/,
+                                  DVEXTENTINFO *pExtentInfo,
+                                  LPSIZEL pSizel) {
+        if (pExtentInfo == NULL || pSizel == NULL)
+            return E_POINTER;
+        HRESULT hr = CheckAspectAndLindex(dwAspect, lindex);
+        if (FAILED(hr))
+            return hr;
+        hr = CheckTargetDevice(ptd);
+        if (FAILED(hr))
+            return hr;
+        if (pExtentInfo->cb != sizeof(DVEXTENTINFO))
+            return E_INVALIDARG;
+        if (pExtentInfo->dwExtentMode == DVEXTENT_CONTENT) {
+            pSizel->cx = 4321;
+            pSizel->cy = 765;
+            return S_OK;
+        }
+        if (pExtentInfo->dwExtentMode == DVEXTENT_INTEGRAL) {
+            *pSizel = pExtentInfo->sizelProposed;
+            return S_OK;
+        }
+        return E_INVALIDARG;
+    }
+
 
   private:
     ~CInprocViewObjectTest() {
