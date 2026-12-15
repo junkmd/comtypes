@@ -1,12 +1,11 @@
 import contextlib
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL, alignment, c_void_p, sizeof
+from ctypes import POINTER, OleDLL, alignment, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
 from comtypes import CLSCTX_INPROC_SERVER, IUnknown
-from comtypes.malloc import _CoTaskMemFree
 from comtypes.test.gdi_helper import _GdiFlush, create_image_rendering_dc
 from comtypes.viewobject import (
     DVASPECT_CONTENT,
@@ -79,26 +78,23 @@ class Test_IViewObject(unittest.TestCase):
         # The double returns a real two-entry palette: palVersion 0x300,
         # palNumEntries 2, entries (10, 20, 30, 0) and (200, 150, 100, 1)
         # stored inline after the header, as in the native LOGPALETTE
-        # layout.  Reading them through tagLOGPALETTE verifies the
-        # layout end to end.
+        # layout.  The wrapper copies the palette and frees the
+        # original, so the result is a plain structure with no
+        # freeing obligation.
         vo = create_view_object(IViewObject)
         palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
-        self.assertTrue(palette)
-        try:
-            contents = palette.contents
-            self.assertEqual(contents.palVersion, 0x300)
-            self.assertEqual(contents.palNumEntries, 2)
-            # The entries are inline; reading past the first one takes
-            # a cast of the field address to a longer array.
-            entries = (tagPALETTEENTRY * 2).from_address(
-                ctypes.addressof(contents.palPalEntry)
-            )
-            self.assertEqual(
-                [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
-                [(10, 20, 30, 0), (200, 150, 100, 1)],
-            )
-        finally:
-            _CoTaskMemFree(ctypes.cast(palette, c_void_p))
+        self.assertIsInstance(palette, tagLOGPALETTE)
+        self.assertEqual(palette.palVersion, 0x300)
+        self.assertEqual(palette.palNumEntries, 2)
+        # The entries are inline; reading past the first one takes a
+        # cast of the field address to a longer array.
+        entries = (tagPALETTEENTRY * 2).from_address(
+            ctypes.addressof(palette.palPalEntry)
+        )
+        self.assertEqual(
+            [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
+            [(10, 20, 30, 0), (200, 150, 100, 1)],
+        )
 
     @unittest.skipIf(
         INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
