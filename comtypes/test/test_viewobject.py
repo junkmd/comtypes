@@ -1,7 +1,7 @@
 import contextlib
 import ctypes
 import unittest
-from ctypes import POINTER, OleDLL, c_void_p, sizeof
+from ctypes import POINTER, OleDLL, alignment, c_void_p, sizeof
 from ctypes.wintypes import POINT, RECT, SIZEL
 
 import comtypes.client
@@ -14,6 +14,7 @@ from comtypes.viewobject import (
     IViewObject,
     IViewObject2,
     IViewObjectEx,
+    tagLOGPALETTE,
     tagPALETTEENTRY,
 )
 
@@ -75,6 +76,11 @@ class Test_IViewObject(unittest.TestCase):
         INPROC_IMPORT_FAILED, "This depends on the in-process COM test server."
     )
     def test_GetColorSet(self):
+        # The double returns a real two-entry palette: palVersion 0x300,
+        # palNumEntries 2, entries (10, 20, 30, 0) and (200, 150, 100, 1)
+        # stored inline after the header, as in the native LOGPALETTE
+        # layout.  Reading them through tagLOGPALETTE verifies the
+        # layout end to end.
         vo = create_view_object(IViewObject)
         palette = vo.GetColorSet(DVASPECT_CONTENT, -1, None, None, None)
         self.assertTrue(palette)
@@ -82,17 +88,15 @@ class Test_IViewObject(unittest.TestCase):
             contents = palette.contents
             self.assertEqual(contents.palVersion, 0x300)
             self.assertEqual(contents.palNumEntries, 2)
-            raw = ctypes.string_at(
-                ctypes.addressof(contents) + 4, 2 * sizeof(tagPALETTEENTRY)
+            # The entries are inline; reading past the first one takes
+            # a cast of the field address to a longer array.
+            entries = (tagPALETTEENTRY * 2).from_address(
+                ctypes.addressof(contents.palPalEntry)
             )
-            self.assertEqual(raw, bytes([10, 20, 30, 0, 200, 150, 100, 1]))
-            pointer_value = ctypes.cast(contents.palPalEntry, c_void_p).value
             self.assertEqual(
-                pointer_value,
-                int.from_bytes(raw[: sizeof(c_void_p)], "little"),
-                msg="after the layout fix, the entries are read inline",
+                [(e.peRed, e.peGreen, e.peBlue, e.peFlags) for e in entries],
+                [(10, 20, 30, 0), (200, 150, 100, 1)],
             )
-            self.assertNotEqual(pointer_value, ctypes.addressof(contents) + 4)
         finally:
             _CoTaskMemFree(ctypes.cast(palette, c_void_p))
 
@@ -194,3 +198,19 @@ class Test_IViewObjectEx(unittest.TestCase):
         loc = RECT(left=0, top=0, right=1, bottom=1)
         hit = vo.QueryHitRect(DVASPECT_CONTENT, bounds, loc, 0)
         self.assertIsInstance(hit, int)
+
+
+class Test_LOGPALETTE(unittest.TestCase):
+    # The native layout is `WORD palVersion; WORD palNumEntries;
+    # PALETTEENTRY palPalEntry[1];` with the entries inline, so the
+    # size is 8 on both bitnesses and `palPalEntry` is a one-element
+    # array.
+    def test_layout(self):
+        self.assertEqual(sizeof(tagLOGPALETTE), 8)
+        self.assertEqual(alignment(tagLOGPALETTE), 2)
+        self.assertEqual(tagLOGPALETTE.palVersion.offset, 0)
+        self.assertEqual(tagLOGPALETTE.palNumEntries.offset, 2)
+        self.assertEqual(tagLOGPALETTE.palPalEntry.offset, 4)
+        field_type = dict(tagLOGPALETTE._fields_)["palPalEntry"]
+        self.assertIs(field_type._type_, tagPALETTEENTRY)
+        self.assertEqual(field_type._length_, 1)
