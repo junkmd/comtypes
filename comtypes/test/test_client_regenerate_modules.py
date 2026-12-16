@@ -26,6 +26,10 @@ STDOLE_WRAPPER = Path(stdole.__wrapper_module__.__file__)
 
 @contextlib.contextmanager
 def mkdtmp_gen_dir() -> Iterator[Path]:
+    """Yields a temporary directory shaped like `comtypes/gen`.
+
+    It contains an empty `__init__.py` and is removed on exit.
+    """
     with tempfile.TemporaryDirectory() as t:
         tmp_dir = Path(t)
         tmp_comtypes_dir = tmp_dir / "comtypes"
@@ -82,6 +86,10 @@ def _patch_gen_pkg(new_path: Path) -> Iterator[types.ModuleType]:
 
 @contextlib.contextmanager
 def patch_gen_dir(new: str | None) -> Iterator[Path]:
+    """Patches `comtypes.client.gen_dir` to `new` for the block
+    and yields the directory of the empty temporary
+    `comtypes.gen` package swapped in for it.
+    """
     with mkdtmp_gen_dir() as tmp_gen_dir:
         gen_dir = new
         with mock.patch.object(comtypes.client, "gen_dir", gen_dir):
