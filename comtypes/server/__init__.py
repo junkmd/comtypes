@@ -124,13 +124,53 @@ class IClassFactory2(IClassFactory):
 
         def GetLicInfo(self) -> LICINFO: ...
         def RequestLicKey(self, dwReserved: int) -> str: ...
-        def CreateInstanceLic(
-            self,
-            pUnkOuter: "_Pointer[IUnknown] | None",
-            pUnkReserved: "_Pointer[IUnknown] | None",
-            riid: GUID,
-            bstrKey: str,
-        ) -> ctypes.c_void_p: ...
+
+    @overload
+    def CreateInstanceLic(
+        self,
+        key: str,
+        punkouter: "_Pointer[IUnknown] | None" = None,
+        interface: type[_T_IUnknown] = IUnknown,
+        dynamic: Literal[False] = False,
+    ) -> _T_IUnknown: ...
+    @overload
+    def CreateInstanceLic(
+        self,
+        key: str,
+        punkouter: "_Pointer[IUnknown] | None" = None,
+        interface: None = None,
+        dynamic: Literal[True] = True,
+    ) -> Any: ...
+    def CreateInstanceLic(
+        self,
+        key: str,
+        punkouter: "_Pointer[IUnknown] | None" = None,
+        interface: type[IUnknown] | None = None,
+        dynamic: bool = False,
+    ) -> Any:
+        """Create a licensed instance, like `CreateInstance` with a key.
+
+        The reserved argument of the underlying method must be NULL,
+        so it is not exposed here, and `key` is passed as the `BSTR`
+        value it is declared as.
+        """
+        if dynamic:
+            if interface is not None:
+                raise ValueError("interface and dynamic are mutually exclusive")
+            itf = IDispatch
+        elif interface is None:
+            itf = IUnknown
+        else:
+            itf = interface
+        obj = POINTER(itf)()
+        self.__com_CreateInstanceLic(  # type: ignore
+            punkouter, None, itf._iid_, key, byref(obj)
+        )
+        if dynamic:
+            return comtypes.client.dynamic.Dispatch(obj)
+        elif interface is None:
+            return comtypes.client.GetBestInterface(obj)
+        return obj
 
 
 # class IExternalConnection(IUnknown):

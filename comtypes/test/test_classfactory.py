@@ -109,14 +109,34 @@ class Test_IClassFactory2(ut.TestCase):
             factory.CreateInstance(interface=IUnknown)
         self.assertEqual(cm.exception.hresult, CLASS_E_NOTLICENSED)
 
-    def test_create_instance_lic_with_wrong_key_is_not_licensed(self):
-        factory = self._licensed_factory()
-        with self.assertRaises(COMError) as cm:
-            factory.CreateInstanceLic(None, None, IUnknown._iid_, "wrong-key")
-        self.assertEqual(cm.exception.hresult, CLASS_E_NOTLICENSED)
-
     def test_query_interface_on_unlicensed_factory(self):
         class_factory = CoGetClassObject(CLSID_ShellLink)
         with self.assertRaises(COMError) as cm:
             class_factory.QueryInterface(IClassFactory2)
         self.assertEqual(cm.exception.hresult, hresult.E_NOINTERFACE)
+
+
+class Test_CreateInstanceLicWrapper(ut.TestCase):
+    def test_requested_key_creates_instance(self):
+        # The reporter's wrapper in #101 accepted a key and then passed
+        # an empty BSTR instead. Round-tripping the requested key
+        # through the licensed native factory pins that the wrapper
+        # passes the key it was given.
+        factory = CoGetClassObject(
+            CLSID_LicensedTest,
+            clsctx=CLSCTX_LOCAL_SERVER,
+            interface=IClassFactory2,
+        )
+        key = factory.RequestLicKey(0)
+        created = factory.CreateInstanceLic(key, interface=IUnknown)
+        self.assertIsInstance(created, IUnknown)
+
+    def test_wrong_key_is_not_licensed(self):
+        factory = CoGetClassObject(
+            CLSID_LicensedTest,
+            clsctx=CLSCTX_LOCAL_SERVER,
+            interface=IClassFactory2,
+        )
+        with self.assertRaises(COMError) as cm:
+            factory.CreateInstanceLic("wrong-key", interface=IUnknown)
+        self.assertEqual(cm.exception.hresult, CLASS_E_NOTLICENSED)
