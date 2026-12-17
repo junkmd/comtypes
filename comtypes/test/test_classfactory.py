@@ -1,7 +1,11 @@
+import ctypes
 import unittest as ut
+from ctypes import POINTER
+from ctypes.wintypes import BOOL, DWORD
 
 import comtypes.client
-from comtypes import GUID, CoGetClassObject, IUnknown, shelllink
+from comtypes import BSTR, GUID, CoGetClassObject, IUnknown, shelllink
+from comtypes._memberspec import PARAMFLAG_FIN, PARAMFLAG_FOUT
 from comtypes.server import IClassFactory
 
 CLSID_ShellLink = GUID("{00021401-0000-0000-C000-000000000046}")
@@ -62,3 +66,106 @@ class Test_CreateInstance(ut.TestCase):
         with self.assertRaises(OSError) as cm:
             CoGetClassObject(GUID.create_new())
         self.assertEqual(cm.exception.winerror, REGDB_E_CLASSNOTREG)
+
+
+def _flattened_methods(interface):
+    # `_methods_` holds only the slots each class declares itself, so the
+    # vtable order is the MRO from the root down. `test_basic.method_count`
+    # counts the same way.
+    return [
+        (method.name, method.restype, method.argtypes, method.paramflags)
+        for base in reversed(interface.__mro__)
+        for method in base.__dict__.get("_methods_", ())
+    ]
+
+
+def _expected_iclassfactory2_layout(LICINFO):
+    # The layout the `IClassFactory2` definition must have once it exists.
+    # Inherited slots come from `STDMETHOD` declarations, so their
+    # `paramflags` is `None`; the three licensing methods are declared
+    # with `COMMETHOD`, pinning the in/out direction of each argument.
+    # `bstrKey` is a `BSTR` value, not `POINTER(BSTR)`, and `riid` is
+    # `POINTER(GUID)`: REFIID is a pointer at the ABI level.
+    return [
+        (
+            "QueryInterface",
+            ctypes.HRESULT,
+            (POINTER(GUID), POINTER(ctypes.c_void_p)),
+            None,
+        ),
+        ("AddRef", ctypes.c_ulong, (), None),
+        ("Release", ctypes.c_ulong, (), None),
+        (
+            "CreateInstance",
+            ctypes.HRESULT,
+            (POINTER(IUnknown), POINTER(GUID), POINTER(ctypes.c_void_p)),
+            None,
+        ),
+        ("LockServer", ctypes.HRESULT, (BOOL,), None),
+        (
+            "GetLicInfo",
+            ctypes.HRESULT,
+            (POINTER(LICINFO),),
+            ((PARAMFLAG_FOUT, "pLicInfo"),),
+        ),
+        (
+            "RequestLicKey",
+            ctypes.HRESULT,
+            (DWORD, POINTER(BSTR)),
+            ((PARAMFLAG_FIN, "dwReserved"), (PARAMFLAG_FOUT, "pBstrKey")),
+        ),
+        (
+            "CreateInstanceLic",
+            ctypes.HRESULT,
+            (
+                POINTER(IUnknown),
+                POINTER(IUnknown),
+                POINTER(GUID),
+                BSTR,
+                POINTER(ctypes.c_void_p),
+            ),
+            (
+                (PARAMFLAG_FIN, "pUnkOuter"),
+                (PARAMFLAG_FIN, "pUnkReserved"),
+                (PARAMFLAG_FIN, "riid"),
+                (PARAMFLAG_FIN, "bstrKey"),
+                (PARAMFLAG_FOUT, "ppvObject"),
+            ),
+        ),
+    ]
+
+
+class Test_IClassFactory2Characterization(ut.TestCase):
+    # Characterization for #101: the reporter's hand-written definition
+    # omitted `GetLicInfo`/`RequestLicKey`, so the slot meant for
+    # `CreateInstanceLic` actually pointed at `GetLicInfo` and calling it
+    # with five arguments instead of one overflowed the 32-bit stdcall
+    # stack by 16 bytes. comtypes still provides no `IClassFactory2`
+    # definition at all, which is what these tests pin. The expected
+    # layout above is the specification the definition must meet.
+
+    def test_iclassfactory2_is_not_defined_yet(self):
+        with self.assertRaises(
+            ImportError,
+            msg=(
+                "CHARACTERIZATION: `comtypes.server` has no "
+                "`IClassFactory2` yet. Once the definition is added this "
+                "test is expected to fail; assert the flattened layout "
+                "against `_expected_iclassfactory2_layout` instead, "
+                "including the `COMMETHOD` paramflags."
+            ),
+        ):
+            from comtypes.server import IClassFactory2  # noqa: F401
+
+    def test_licinfo_is_not_defined_yet(self):
+        with self.assertRaises(
+            ImportError,
+            msg=(
+                "CHARACTERIZATION: `comtypes.server` has no `LICINFO` "
+                "yet. Once it is added this test is expected to fail; "
+                "assert fields `cbLicInfo`/`fRuntimeKeyAvail`/"
+                "`fLicVerified` of types `LONG`/`BOOL`/`BOOL` and "
+                "`sizeof(LICINFO) == 12` instead."
+            ),
+        ):
+            from comtypes.server import LICINFO  # noqa: F401
