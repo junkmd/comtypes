@@ -13,6 +13,9 @@
 //     all components in a DLL
 //
 #include <objbase.h>
+#include <ocidl.h>
+#include <oleauto.h>
+#include <wchar.h>
 
 #include "Registry.h"
 #include "CFactory.h"
@@ -46,7 +49,11 @@ HRESULT __stdcall CFactory::QueryInterface(REFIID iid, void** ppv)
 	IUnknown* pI ;
 	if ((iid == IID_IUnknown) || (iid == IID_IClassFactory))
 	{
-		pI = this ; 
+		pI = static_cast<IClassFactory*>(this) ;
+	}
+	else if ((iid == IID_IClassFactory2) && m_pFactoryData->m_bLicensed)
+	{
+		pI = static_cast<IClassFactory2*>(this) ;
 	}
 	else
 	{
@@ -79,7 +86,18 @@ ULONG __stdcall CFactory::Release()
 
 HRESULT __stdcall CFactory::CreateInstance(IUnknown* pUnknownOuter,
                                            const IID& iid,
-                                           void** ppv) 
+                                           void** ppv)
+{
+	if (m_pFactoryData->m_bLicensed)
+	{
+		return CLASS_E_NOTLICENSED ;
+	}
+	return CreateInstanceInternal(pUnknownOuter, iid, ppv) ;
+}
+
+HRESULT CFactory::CreateInstanceInternal(IUnknown* pUnknownOuter,
+                                         const IID& iid,
+                                         void** ppv)
 {
 
 	// Aggregate only if the requested IID is IID_IUnknown.
@@ -114,6 +132,57 @@ HRESULT __stdcall CFactory::CreateInstance(IUnknown* pUnknownOuter,
 	return hr ;   
 }
 
+// GetLicInfo
+HRESULT __stdcall CFactory::GetLicInfo(LICINFO* pLicInfo)
+{
+	if (pLicInfo == NULL)
+	{
+		return E_POINTER ;
+	}
+	pLicInfo->cbLicInfo = sizeof(LICINFO) ;
+	pLicInfo->fRuntimeKeyAvail = TRUE ;
+	pLicInfo->fLicVerified = TRUE ;
+	return S_OK ;
+}
+
+// RequestLicKey
+HRESULT __stdcall CFactory::RequestLicKey(DWORD dwReserved, BSTR* pBstrKey)
+{
+	if (dwReserved != 0)
+	{
+		return E_INVALIDARG ;
+	}
+	if (pBstrKey == NULL)
+	{
+		return E_POINTER ;
+	}
+	*pBstrKey = ::SysAllocString(L"comtypes-license-key") ;
+	if (*pBstrKey == NULL)
+	{
+		return E_OUTOFMEMORY ;
+	}
+	return S_OK ;
+}
+
+// CreateInstanceLic
+HRESULT __stdcall CFactory::CreateInstanceLic(IUnknown* pUnkOuter,
+                                              IUnknown* pUnkReserved,
+                                              REFIID riid,
+                                              BSTR bstrKey,
+                                              void** ppv)
+{
+	if (pUnkReserved != NULL)
+	{
+		return E_INVALIDARG ;
+	}
+	if ((bstrKey == NULL) ||
+	    (::wcscmp(bstrKey, L"comtypes-license-key") != 0))
+	{
+		return CLASS_E_NOTLICENSED ;
+	}
+	return CreateInstanceInternal(pUnkOuter, riid, ppv) ;
+}
+
 // LockServer
 HRESULT __stdcall CFactory::LockServer(BOOL bLock) 
 {
@@ -142,7 +211,8 @@ HRESULT CFactory::GetClassObject(const CLSID& clsid,
                                  const IID& iid, 
                                  void** ppv)
 {
-	if ((iid != IID_IUnknown) && (iid != IID_IClassFactory))
+	if ((iid != IID_IUnknown) && (iid != IID_IClassFactory) &&
+	    (iid != IID_IClassFactory2))
 	{
 		return E_NOINTERFACE ;
 	}
@@ -158,12 +228,14 @@ HRESULT CFactory::GetClassObject(const CLSID& clsid,
 			// create. So create a class factory for this component.
 			// Pass the CFactoryData structure to the class factory
 			// so that it knows what kind of components to create.
-			*ppv = (IUnknown*) new CFactory(pData) ;
-			if (*ppv == NULL)
+			CFactory* pFactory = new CFactory(pData) ;
+			if (pFactory == NULL)
 			{
 				return E_OUTOFMEMORY ;
 			}
-			return NOERROR ;
+			HRESULT hr = pFactory->QueryInterface(iid, ppv) ;
+			pFactory->Release() ;
+			return hr ;
 		}
 	}
 	return CLASS_E_CLASSNOTAVAILABLE ;

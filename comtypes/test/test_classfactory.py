@@ -1,8 +1,17 @@
+import ctypes
 import unittest as ut
+from _ctypes import COMError
 
 import comtypes.client
-from comtypes import GUID, CoGetClassObject, IUnknown, shelllink
-from comtypes.server import IClassFactory
+from comtypes import (
+    CLSCTX_LOCAL_SERVER,
+    GUID,
+    CoGetClassObject,
+    IUnknown,
+    hresult,
+    shelllink,
+)
+from comtypes.server import LICINFO, IClassFactory, IClassFactory2
 
 CLSID_ShellLink = GUID("{00021401-0000-0000-C000-000000000046}")
 
@@ -62,3 +71,52 @@ class Test_CreateInstance(ut.TestCase):
         with self.assertRaises(OSError) as cm:
             CoGetClassObject(GUID.create_new())
         self.assertEqual(cm.exception.winerror, REGDB_E_CLASSNOTREG)
+
+
+CLSID_LicensedTest = GUID("{8645D78F-F7BB-47CF-BC39-FEDFF5F059F4}")
+CLASS_E_NOTLICENSED = -2147221230  # 0x80040112
+
+
+class Test_IClassFactory2(ut.TestCase):
+    # The licensed component in `source/CppTestSrv` is served
+    # out-of-process, so these calls go through the ole32 proxy for
+    # `IClassFactory2`. That is the point: #101's hand-written
+    # definition omitted `GetLicInfo`/`RequestLicKey`, shifting
+    # `CreateInstanceLic` into the `GetLicInfo` slot. Exercising the
+    # real vtable and the `LICINFO`/`BSTR` marshaling against a
+    # native server pins the definition without asserting its layout.
+
+    def _licensed_factory(self):
+        return CoGetClassObject(
+            CLSID_LicensedTest,
+            clsctx=CLSCTX_LOCAL_SERVER,
+            interface=IClassFactory2,
+        )
+
+    def test_get_lic_info(self):
+        info = self._licensed_factory().GetLicInfo()
+        self.assertEqual(info.cbLicInfo, ctypes.sizeof(LICINFO))
+        self.assertTrue(info.fRuntimeKeyAvail)
+        self.assertTrue(info.fLicVerified)
+
+    def test_request_lic_key(self):
+        key = self._licensed_factory().RequestLicKey(0)
+        self.assertEqual(key, "comtypes-license-key")
+
+    def test_create_instance_without_key_is_not_licensed(self):
+        factory = self._licensed_factory()
+        with self.assertRaises(COMError) as cm:
+            factory.CreateInstance(interface=IUnknown)
+        self.assertEqual(cm.exception.hresult, CLASS_E_NOTLICENSED)
+
+    def test_create_instance_lic_with_wrong_key_is_not_licensed(self):
+        factory = self._licensed_factory()
+        with self.assertRaises(COMError) as cm:
+            factory.CreateInstanceLic(None, None, IUnknown._iid_, "wrong-key")
+        self.assertEqual(cm.exception.hresult, CLASS_E_NOTLICENSED)
+
+    def test_query_interface_on_unlicensed_factory(self):
+        class_factory = CoGetClassObject(CLSID_ShellLink)
+        with self.assertRaises(COMError) as cm:
+            class_factory.QueryInterface(IClassFactory2)
+        self.assertEqual(cm.exception.hresult, hresult.E_NOINTERFACE)

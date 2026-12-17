@@ -9,6 +9,8 @@
 #ifndef __CFactory_h__
 #define __CFactory_h__
 
+#include <ocidl.h>
+
 #include "CUnknown.h"
 ///////////////////////////////////////////////////////////
  
@@ -67,6 +69,9 @@ public:
 
 	// Magic cookie to identify running object
 	DWORD m_dwRegister ;
+
+	// Whether creation requires a license key through IClassFactory2
+	BOOL m_bLicensed = FALSE ;
 } ;
 
 
@@ -74,7 +79,7 @@ public:
 //
 // Class Factory
 //
-class CFactory : public IClassFactory
+class CFactory : public IClassFactory2
 {
 public:
 	// IUnknown
@@ -86,7 +91,23 @@ public:
 	virtual HRESULT __stdcall CreateInstance(IUnknown* pUnknownOuter,
 	                                         const IID& iid,
 	                                         void** ppv) ;
-	virtual HRESULT __stdcall LockServer(BOOL bLock) ; 
+	virtual HRESULT __stdcall LockServer(BOOL bLock) ;
+
+	// IClassFactory2
+	virtual HRESULT __stdcall GetLicInfo(LICINFO* pLicInfo) ;
+	virtual HRESULT __stdcall RequestLicKey(DWORD dwReserved,
+	                                        BSTR* pBstrKey) ;
+	virtual HRESULT __stdcall CreateInstanceLic(IUnknown* pUnkOuter,
+	                                            IUnknown* pUnkReserved,
+	                                            REFIID riid,
+	                                            BSTR bstrKey,
+	                                            void** ppv) ;
+
+private:
+	HRESULT CreateInstanceInternal(IUnknown* pUnknownOuter,
+	                               const IID& iid,
+	                               void** ppv) ;
+public:
 
 	// Constructor - Pass pointer to data of component to create.
 	CFactory(const CFactoryData* pFactoryData) ;

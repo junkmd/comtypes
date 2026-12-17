@@ -1,11 +1,12 @@
 import ctypes
-from ctypes import HRESULT, POINTER, byref
+from ctypes import HRESULT, POINTER, Structure, byref
+from ctypes.wintypes import BOOL, DWORD, LONG
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 
 import comtypes
 import comtypes.client
 import comtypes.client.dynamic
-from comtypes import GUID, STDMETHOD, IUnknown
+from comtypes import BSTR, COMMETHOD, GUID, STDMETHOD, IUnknown
 from comtypes import RevokeActiveObject as RevokeActiveObject
 from comtypes.automation import IDispatch
 
@@ -72,6 +73,64 @@ class IClassFactory(IUnknown):
     if TYPE_CHECKING:
 
         def LockServer(self, fLock: int) -> hints.Hresult: ...
+
+
+class LICINFO(Structure):
+    _fields_ = [
+        ("cbLicInfo", LONG),
+        ("fRuntimeKeyAvail", BOOL),
+        ("fLicVerified", BOOL),
+    ]
+
+
+class IClassFactory2(IClassFactory):
+    """The licensing extension of `IClassFactory`.
+
+    Only the three new methods are declared here; the inherited slots
+    come from `IClassFactory` and `IUnknown`. Declaring
+    `CreateInstanceLic` without `GetLicInfo` and `RequestLicKey`
+    before it shifts it into the `GetLicInfo` slot, which is the
+    failure reported in #101.
+    """
+
+    _iid_ = GUID("{B196B28F-BAB4-101A-B69C-00AA00341D07}")
+    _methods_ = [
+        COMMETHOD(
+            [],
+            HRESULT,
+            "GetLicInfo",
+            (["out"], POINTER(LICINFO), "pLicInfo"),
+        ),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "RequestLicKey",
+            (["in"], DWORD, "dwReserved"),
+            (["out"], POINTER(BSTR), "pBstrKey"),
+        ),
+        COMMETHOD(
+            [],
+            HRESULT,
+            "CreateInstanceLic",
+            (["in"], POINTER(IUnknown), "pUnkOuter"),
+            (["in"], POINTER(IUnknown), "pUnkReserved"),
+            (["in"], POINTER(GUID), "riid"),
+            (["in"], BSTR, "bstrKey"),
+            (["out"], POINTER(ctypes.c_void_p), "ppvObject"),
+        ),
+    ]
+
+    if TYPE_CHECKING:
+
+        def GetLicInfo(self) -> LICINFO: ...
+        def RequestLicKey(self, dwReserved: int) -> str: ...
+        def CreateInstanceLic(
+            self,
+            pUnkOuter: "_Pointer[IUnknown] | None",
+            pUnkReserved: "_Pointer[IUnknown] | None",
+            riid: GUID,
+            bstrKey: str,
+        ) -> ctypes.c_void_p: ...
 
 
 # class IExternalConnection(IUnknown):

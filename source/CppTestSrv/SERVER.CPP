@@ -45,8 +45,20 @@
 // the CLSID, the pointer to the creation function, and the name
 // of the component to place in the Registry.
 //
+// Licensed component: creation requires IClassFactory2 with a key.
+// The component itself is the variant-error test object; only its
+// class factory is licensed.
+static const CLSID CLSID_CoLicensedTest =
+	{0x8645D78F, 0xF7BB, 0x47CF, {0xBC, 0x39, 0xFE, 0xDF, 0xF5, 0xF0, 0x59, 0xF4}} ;
+
 CFactoryData g_FactoryDataArray[] =
 {
+	{&CLSID_CoLicensedTest, CVariantErrorTest::CreateInstance,
+		L"Comtypes component for IClassFactory2 licensing tests",
+		L"Comtypes.LicensedTest.1",
+		L"Comtypes.LicensedTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0, TRUE},
 	{&CLSID_CoComtypesDispRecordParamTest, CA::CreateInstance,
 		L"Comtypes component for dispinterface record parameter tests",	// Friendly Name
 		L"Comtypes.DispRecordParamTest.1",								// ProgID
