@@ -43,6 +43,8 @@ Release 1.5.1
 * Pin in-memory module generation when ``gen_dir`` is ``None`` with a test. By @junkmd.
 * Document ``IDispatch`` and dispinterfaces. By @akx-vishnu.
 * Free the ``EXCEPINFO`` strings after a failed ``IDispatch.Invoke``. By @elajeff.
+* Document using comtypes alongside pywin32. By @andrewcb22.
+* Remove Tidelift references and point security reporting to GitHub. By @junkmd.
 
 Release 1.5.0
 --------------
