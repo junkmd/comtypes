@@ -66,7 +66,11 @@ class Test_MscorlibActivation(unittest.TestCase):
 
     def test_interface_specification_probe(self):
         mod = GetModule(("{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}",))
-        names = [n for n in dir(mod) if "List" in n or "Array" in n]
+        names = [
+            n
+            for n in dir(mod)
+            if "List" in n or "Array" in n or n in ("ICollection", "IEnumerable")
+        ]
         print(f"mscorlib probe: generated names={names}")
         for name in names:
             interface = getattr(mod, name)
@@ -85,15 +89,16 @@ class Test_MscorlibActivation(unittest.TestCase):
                     print(f"mscorlib probe: interface={name} {attr}={value!r}")
                     if attr == "Add":
                         try:
-                            print(
-                                f"mscorlib probe: interface={name} "
-                                f"Add('item')={value('item')!r} "
-                                f"Count={obj.Count!r}"
-                            )
+                            result = value("item")
                         except Exception as e:
                             print(
                                 f"mscorlib probe: interface={name} "
                                 f"Add('item') failed: {e!r}"
+                            )
+                        else:
+                            print(
+                                f"mscorlib probe: interface={name} "
+                                f"Add('item')={result!r}"
                             )
 
     def test_cocreateinstance_arraylist(self):
