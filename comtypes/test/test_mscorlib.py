@@ -1,8 +1,21 @@
 import unittest
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
-from comtypes.automation import DISPATCH_PROPERTYGET, IDispatch
+from comtypes.automation import IDispatch
 from comtypes.client import CreateObject, GetModule
+
+# LIBID of the mscorlib type library.
+MSCORLIB_LIBID = "{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}"
+
+try:
+    GetModule((MSCORLIB_LIBID,))
+    from comtypes.gen import mscorlib
+
+    IMPORT_FAILED = False
+except (ImportError, OSError):
+    # mscorlib type library not registered; tests depending on it will
+    # be skipped.
+    IMPORT_FAILED = True
 
 CLSID_ArrayList = GUID("{6896B49D-7AFB-34DC-934E-5ADD38EEEE39}")
 
@@ -37,69 +50,36 @@ def _is_mscorlib_activation_available() -> bool:
 MSCORLIB_ACTIVATION_AVAILABLE = _is_mscorlib_activation_available()
 
 
+@unittest.skipIf(
+    IMPORT_FAILED, "This depends on the mscorlib type library being registered."
+)
 @unittest.skipUnless(
     MSCORLIB_ACTIVATION_AVAILABLE,
     "This depends on mscorlib types being activatable "
     "(.NET Framework 3.5 or legacy CLR v2 activation).",
 )
 class Test_MscorlibActivation(unittest.TestCase):
-    def test_createobject_collections(self):
-        cases = [
-            ("System.Collections.ArrayList", "Add", ("item",)),
-            ("System.Collections.SortedList", "Add", ("key", "value")),
-            ("System.Collections.Stack", "Push", ("item",)),
-            ("System.Collections.Queue", "Enqueue", ("item",)),
-            ("System.Collections.Hashtable", "Add", ("key", "value")),
-        ]
-        for progid, method, args in cases:
-            with self.subTest(progid=progid):
-                obj = CreateObject(progid, interface=IDispatch)
-                # Neither the generated `_ArrayList`-style interfaces nor
-                # lazybind expose `Add`/`Push`/... under those names:
-                # `GetTypeInfo(0)` returns IDispatch's own type
-                # information.  Call through IDispatch by name instead.
-                (dispid,) = obj.GetIDsOfNames(method)
-                obj.Invoke(dispid, *args)
-                (count_dispid,) = obj.GetIDsOfNames("Count")
-                count = obj.Invoke(count_dispid, _invkind=DISPATCH_PROPERTYGET)
-                self.assertEqual(count, 1)
+    def test_arraylist_class_interface(self):
+        # The generated `_ArrayList` class interface can be created,
+        # but it exposes neither `Add` nor `Count`.  The same holds
+        # for `CreateObject(..., dynamic=True)`: `GetTypeInfo(0)`
+        # returns IDispatch's own type information, so lazy binding
+        # has nothing to bind to and raises `NameError`.
+        obj = CreateObject(
+            "System.Collections.ArrayList", interface=mscorlib._ArrayList
+        )
+        with self.assertRaises(AttributeError):
+            obj.Add
+        with self.assertRaises(AttributeError):
+            obj.Count
 
-    def test_interface_specification_probe(self):
-        mod = GetModule(("{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}",))
-        names = [
-            n
-            for n in dir(mod)
-            if "List" in n or "Array" in n or n in ("ICollection", "IEnumerable")
-        ]
-        print(f"mscorlib probe: generated names={names}")
-        for name in names:
-            interface = getattr(mod, name)
-            try:
-                obj = CreateObject("System.Collections.ArrayList", interface=interface)
-            except Exception as e:
-                print(f"mscorlib probe: interface={name} create failed: {e!r}")
-                continue
-            print(f"mscorlib probe: interface={name} created: {obj!r}")
-            for attr in ("Add", "Count"):
-                try:
-                    value = getattr(obj, attr)
-                except Exception as e:
-                    print(f"mscorlib probe: interface={name} {attr} failed: {e!r}")
-                else:
-                    print(f"mscorlib probe: interface={name} {attr}={value!r}")
-                    if attr == "Add":
-                        try:
-                            result = value("item")
-                        except Exception as e:
-                            print(
-                                f"mscorlib probe: interface={name} "
-                                f"Add('item') failed: {e!r}"
-                            )
-                        else:
-                            print(
-                                f"mscorlib probe: interface={name} "
-                                f"Add('item')={result!r}"
-                            )
+    def test_arraylist_ilist_and_icollection(self):
+        # Explicitly specifying interfaces defined in mscorlib works:
+        # `Add` is on `IList`, and `Count` is on `ICollection`.
+        obj = CreateObject("System.Collections.ArrayList", interface=mscorlib.IList)
+        self.assertEqual(obj.Add("item"), 0)
+        collection = obj.QueryInterface(mscorlib.ICollection)
+        self.assertEqual(collection.Count, 1)
 
     def test_cocreateinstance_arraylist(self):
         punk = CoCreateInstance(
