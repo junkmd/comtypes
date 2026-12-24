@@ -2,23 +2,25 @@ import unittest
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
 from comtypes.automation import DISPATCH_PROPERTYGET, IDispatch
-from comtypes.client import CreateObject
+from comtypes.client import CreateObject, GetModule
 
-# The COM registration of .NET Framework BCL types such as
-# System.Collections.ArrayList points at mscoree.dll with
-# `Assembly=mscorlib, Version=2.0.0.0`, so activation needs the CLR v2
-# (.NET Framework 3.5) unless the host process opts into legacy
-# activation on CLR v4.  On a .NET Framework 4.x-only machine the shim
-# fails with CLR_E_SHIM_RUNTIMELOAD instead of REGDB_E_CLASSNOTREG.
-# Skip rather than fail there: the test covers the interaction when
-# activation is possible, not the host's .NET Framework installation.
-CLR_E_SHIM_RUNTIMELOAD = 0x80131700 - 0x100000000
-REGDB_E_CLASSNOTREG = 0x80040154 - 0x100000000
-KNOWN_ACTIVATION_FAILURES = (CLR_E_SHIM_RUNTIMELOAD, REGDB_E_CLASSNOTREG)
+# LIBID of the mscorlib type library.
+MSCORLIB_LIBID = "{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}"
+
+try:
+    GetModule((MSCORLIB_LIBID,))
+    IMPORT_FAILED = False
+except (ImportError, OSError):
+    # mscorlib type library not registered; tests depending on it will
+    # be skipped.
+    IMPORT_FAILED = True
 
 CLSID_ArrayList = GUID("{6896B49D-7AFB-34DC-934E-5ADD38EEEE39}")
 
 
+@unittest.skipIf(
+    IMPORT_FAILED, "This depends on the mscorlib type library being registered."
+)
 class Test_MscorlibActivation(unittest.TestCase):
     def test_createobject_collections(self):
         cases = [
@@ -30,12 +32,7 @@ class Test_MscorlibActivation(unittest.TestCase):
         ]
         for progid, method, args in cases:
             with self.subTest(progid=progid):
-                try:
-                    obj = CreateObject(progid, interface=IDispatch)
-                except OSError as e:
-                    if e.winerror not in KNOWN_ACTIVATION_FAILURES:
-                        raise
-                    self.skipTest(f"{progid} cannot be activated: {e}")
+                obj = CreateObject(progid, interface=IDispatch)
                 # Neither the generated `_ArrayList`-style interfaces nor
                 # lazybind expose `Add`/`Push`/... under those names:
                 # `GetTypeInfo(0)` returns IDispatch's own type
@@ -47,14 +44,9 @@ class Test_MscorlibActivation(unittest.TestCase):
                 self.assertEqual(count, 1)
 
     def test_cocreateinstance_arraylist(self):
-        try:
-            punk = CoCreateInstance(
-                CLSID_ArrayList,
-                interface=IDispatch,
-                clsctx=CLSCTX_INPROC_SERVER,
-            )
-        except OSError as e:
-            if e.winerror not in KNOWN_ACTIVATION_FAILURES:
-                raise
-            self.skipTest(f"ArrayList cannot be activated: {e}")
+        punk = CoCreateInstance(
+            CLSID_ArrayList,
+            interface=IDispatch,
+            clsctx=CLSCTX_INPROC_SERVER,
+        )
         self.assertIsInstance(punk, IDispatch)
