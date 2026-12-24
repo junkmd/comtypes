@@ -1,6 +1,6 @@
 import unittest
 
-from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
+from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance, IUnknown
 from comtypes.automation import IDispatch
 from comtypes.client import CreateObject, GetModule
 
@@ -41,7 +41,10 @@ def _is_mscorlib_activation_available() -> bool:
     boolean at module level.
     """
     try:
-        CreateObject("System.Collections.ArrayList", interface=IDispatch)
+        # `interface=IUnknown` keeps this to activation alone:
+        # omitting it would also run `GetBestInterface`, and
+        # `IDispatch` would add a QueryInterface requirement.
+        CreateObject("System.Collections.ArrayList", interface=IUnknown)
     except OSError:
         return False
     return True
