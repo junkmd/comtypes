@@ -83,9 +83,12 @@ class Test_MscorlibActivation(unittest.TestCase):
         # Explicitly specifying interfaces defined in mscorlib works:
         # `Add` is on `IList`, and `Count` is on `ICollection`.
         obj = CreateObject("System.Collections.ArrayList", interface=mscorlib.IList)
+        # `IList.Add` returns the index at which the item was added,
+        # not an HRESULT.
         self.assertEqual(obj.Add("item"), 0)
+        self.assertEqual(obj.Add("another"), 1)
         collection = obj.QueryInterface(mscorlib.ICollection)
-        self.assertEqual(collection.Count, 1)
+        self.assertEqual(collection.Count, 2)
 
     def test_cocreateinstance_arraylist(self):
         punk = CoCreateInstance(
