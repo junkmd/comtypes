@@ -140,6 +140,10 @@ class ServerMemleakProbe:
         net1, blocks1 = self._snapshot(obj)
         obj.eval("clear_leaked_bstrs()")
         net2, blocks2 = self._snapshot(obj)
+        print(
+            f"server leak snapshots: net {net0} -> {net1} -> {net2}, "
+            f"blocks {blocks0} -> {blocks1} -> {blocks2}"
+        )
         self.assertGreater(
             net1 - net0,
             100 * 64,
@@ -164,22 +168,19 @@ class ServerMemleakProbe:
             obj.SetName("abcde")
             obj.eval("(1, 2, 3)")
 
-        for _ in range(100):
-            exercise()
-        net0, blocks0 = self._snapshot(obj)
         for _ in range(1000):
             exercise()
-        net1, blocks1 = self._snapshot(obj)
-        self.assertEqual(
-            net1 - net0,
-            0,
-            f"net {net0} -> {net1}, blocks {blocks0} -> {blocks1}",
-        )
-        self.assertEqual(
-            blocks1 - blocks0,
-            0,
-            f"net {net0} -> {net1}, blocks {blocks0} -> {blocks1}",
-        )
+        snapshots = [self._snapshot(obj)]
+        for _ in range(2):
+            for _ in range(1000):
+                exercise()
+            snapshots.append(self._snapshot(obj))
+        print(f"server snapshots: {snapshots}")
+        (net0, blocks0), (net1, blocks1), (net2, blocks2) = snapshots
+        self.assertEqual(net1 - net0, 0, f"snapshots {snapshots}")
+        self.assertEqual(net2 - net1, 0, f"snapshots {snapshots}")
+        self.assertEqual(blocks1 - blocks0, 0, f"snapshots {snapshots}")
+        self.assertEqual(blocks2 - blocks1, 0, f"snapshots {snapshots}")
 
 
 class TestInproc(BaseServerTest, unittest.TestCase):
