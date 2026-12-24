@@ -1,9 +1,7 @@
 import unittest
 
 from comtypes import GUID, CoCreateInstance
-from comtypes.automation import IDispatch
 from comtypes.client import CreateObject, GetModule
-from comtypes.client.dynamic import _Dispatch
 
 MSCORLIB_LIBID = "{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}"
 
@@ -74,28 +72,14 @@ class Test_ArrayList(unittest.TestCase):
         self.assertEqual(obj.Invoke(add_id, "foo"), 0)
         self.assertTrue(obj.Invoke(contains_id, "foo"))
 
-    def test_dynamic_true_currently_fails(self):
-        # CHARACTERIZATION: `dynamic=True` picks lazybind because
-        # `GetTypeInfo(0)` succeeds, and the type information lists no
-        # members, so attribute access raises `NameError`. After a fix,
-        # this should call `Add` and return 0 instead.
+    def test_createobject_dynamic(self):
+        # The type information lists no members, so `dynamic=True`
+        # resolves names through `GetIDsOfNames` instead of lazy binding.
         obj = CreateObject("System.Collections.ArrayList", dynamic=True)
-        with self.assertRaises(
-            NameError,
-            msg="CHARACTERIZATION: after the fix, `obj.Add('foo')` should "
-            "return 0 instead of raising `NameError`.",
-        ):
-            obj.Add("foo")
-
-    def test_fully_dynamic_dispatch(self):
-        # The fully dynamic wrapper resolves names through
-        # `GetIDsOfNames`, so it does not need the type information.
-        obj = CreateObject("System.Collections.ArrayList", interface=IDispatch)
-        dyn = _Dispatch(obj)
-        self.assertEqual(dyn.Add("foo"), 0)
-        self.assertEqual(dyn.Add(3), 1)
-        self.assertEqual(dyn.Count, 2)
-        self.assertTrue(dyn.Contains("foo"))
+        self.assertEqual(obj.Add("foo"), 0)
+        self.assertEqual(obj.Add(3), 1)
+        self.assertEqual(obj.Count, 2)
+        self.assertTrue(obj.Contains("foo"))
 
 
 if __name__ == "__main__":

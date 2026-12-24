@@ -25,6 +25,39 @@ def Dispatch(obj: "_Dispatch") -> "_Dispatch": ...
 def Dispatch(obj: "automation.IDispatch") -> "_Dispatch | lazybind.Dispatch": ...
 @overload
 def Dispatch(obj: _T) -> _T: ...
+
+
+_IDISPATCH_METHODS = frozenset(
+    {
+        "QueryInterface",
+        "AddRef",
+        "Release",
+        "GetTypeInfoCount",
+        "GetTypeInfo",
+        "GetIDsOfNames",
+        "Invoke",
+    }
+)
+
+
+def _describes_members(tinfo: Any) -> bool:
+    """Return whether the type information describes any member beyond
+    the `IUnknown` and `IDispatch` methods themselves.
+    """
+    try:
+        attr = tinfo.GetTypeAttr()
+        if attr.cVars:
+            return True
+        for index in range(attr.cFuncs):
+            memid = tinfo.GetFuncDesc(index).memid
+            names = tinfo.GetNames(memid)
+            if names and names[0] not in _IDISPATCH_METHODS:
+                return True
+    except (OSError, COMError):
+        return False
+    return False
+
+
 def Dispatch(obj: Any) -> Any:
     """Wrap an object in a Dispatch instance, exposing methods and properties
     via fully dynamic dispatch.
@@ -35,6 +68,12 @@ def Dispatch(obj: Any) -> Any:
         try:
             tinfo = obj.GetTypeInfo(0)  # type: ignore
         except (OSError, COMError):
+            return _Dispatch(obj)
+        # Some objects, such as .NET types exposed to COM, return type
+        # information that lists only the `IUnknown` and `IDispatch`
+        # methods. Lazy binding cannot find any member there, so fall
+        # back to resolving names through `GetIDsOfNames`.
+        if not _describes_members(tinfo):
             return _Dispatch(obj)
         return lazybind.Dispatch(obj, tinfo)
     return obj
