@@ -1,6 +1,17 @@
 import gc
+import threading
 from collections.abc import Callable
-from ctypes import Structure, WinDLL, WinError, byref, c_size_t, c_void_p, sizeof
+from ctypes import (
+    POINTER,
+    Structure,
+    WinDLL,
+    WinError,
+    byref,
+    c_size_t,
+    c_void_p,
+    pythonapi,
+    sizeof,
+)
 from ctypes import c_ulonglong as ULONGLONG
 from ctypes.wintypes import BOOL, DWORD, HANDLE
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -226,32 +237,137 @@ def get_private_usage() -> int:
     return pmi.PrivateUsage
 
 
+_PyErr_Fetch = pythonapi.PyErr_Fetch
+_PyErr_Fetch.argtypes = [POINTER(c_void_p)] * 3
+_PyErr_Fetch.restype = None
+_Py_DecRef = pythonapi.Py_DecRef
+_Py_DecRef.argtypes = [c_void_p]
+_Py_DecRef.restype = None
+
+
+def _discard_pending_exception() -> bool:
+    """Clear a Python exception left pending by the C caller, if any.
+
+    A C caller that has already set an exception (for example pywin32
+    cleaning up a ``VARIANT`` after a failed call) can still call the COM
+    task allocator, which then calls the spy.  A Python function that
+    returns a value while an exception is pending raises ``SystemError``
+    in its caller, and the generic ``COMObject`` wrapper would turn that
+    into an ``HRESULT`` value that the allocator reads as a pointer or a
+    size.  The pending exception surfaces at the first call made with it
+    set, so each spy callback wraps its first call in ``try``/``except``
+    and thereby clears it; this fetch is a second line of defence for a
+    callback that does run with an exception pending.  The discarded
+    exception cannot be restored afterwards: restoring it before
+    returning would recreate the ``SystemError``, so it is counted in
+    ``swallowed_exceptions`` instead.
+    """
+    exc_type, exc_value, exc_tb = c_void_p(), c_void_p(), c_void_p()
+    _PyErr_Fetch(byref(exc_type), byref(exc_value), byref(exc_tb))
+    if exc_type.value is None:
+        return False
+    # `PyErr_Fetch` transfers ownership of the three references.
+    for exc in (exc_type, exc_value, exc_tb):
+        if exc.value is not None:
+            _Py_DecRef(exc.value)
+    return True
+
+
 class BytesTrackingMallocSpy(COMObject):
+    """An ``IMallocSpy`` that tracks net COM task allocation bytes.
+
+    The spy is a pass-through: it never changes a size or a pointer, and
+    its callbacks never raise.  ``IMallocSpy`` methods do not return an
+    ``HRESULT``, so an exception escaping a callback would be converted
+    by the ``COMObject`` wrapper into an ``HRESULT`` value that the
+    allocator then uses as a pointer or a size.
+    """
+
     _com_interfaces_ = [IMallocSpy]
 
     def __init__(self):
         super().__init__()
         self._sizes: dict[int, int] = {}  # pointer -> allocated size
-        self._pending: int = 0  # size from PreAlloc/PreRealloc
+        # Sizes requested by `PreAlloc`/`PreRealloc`, waiting for the
+        # matching `PostAlloc`/`PostRealloc`.  A stack per thread, because
+        # allocations on other threads, and nested allocations on this
+        # thread, must not overwrite each other's pending size.  Each entry
+        # is (new size, old size, old pointer, old block was spyed).
+        self._local = threading.local()
         self._allocated: int = 0  # cumulative allocated bytes
         self._freed: int = 0  # cumulative freed bytes
+        self.swallowed_exceptions: int = 0  # pending exceptions discarded
+        self.callback_errors: int = 0  # errors in the accounting itself
+
+    def _enter_callback(self) -> None:
+        try:
+            if _discard_pending_exception():
+                self.swallowed_exceptions += 1
+        except Exception:
+            self.callback_errors += 1
+
+    def _pending_stack(self) -> list[tuple[int, int, int | None, bool]]:
+        stack = getattr(self._local, "pending", None)
+        if stack is None:
+            stack = self._local.pending = []
+        return stack
+
+    def _pop_pending(self) -> tuple[int, int, int | None, bool]:
+        stack = self._pending_stack()
+        if stack:
+            return stack.pop()
+        return 0, 0, None, False
 
     def IMallocSpy_PreAlloc(self, this: int, cbRequest: int) -> int:
-        self._pending = cbRequest
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
+        try:
+            self._pending_stack().append((cbRequest, 0, None, False))
+        except Exception:
+            self.callback_errors += 1
         return cbRequest
 
     def IMallocSpy_PostAlloc(self, this: int, pActual: int) -> int:
-        if pActual:
-            self._sizes[pActual] = self._pending
-            self._allocated += self._pending
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
+        try:
+            cbRequest, _, _, _ = self._pop_pending()
+            if pActual:
+                self._sizes[pActual] = cbRequest
+                self._allocated += cbRequest
+        except Exception:
+            self.callback_errors += 1
         return pActual
 
     def IMallocSpy_PreFree(self, this: int, pRequest: int, fSpyed: int) -> int:
-        if fSpyed and pRequest:
-            self._freed += self._sizes.pop(pRequest, 0)
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
+        try:
+            if fSpyed and pRequest:
+                self._freed += self._sizes.pop(pRequest, 0)
+        except Exception:
+            self.callback_errors += 1
         return pRequest
 
-    def IMallocSpy_PostFree(self, this: int, fSpyed: int) -> None: ...
+    def IMallocSpy_PostFree(self, this: int, fSpyed: int) -> None:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
 
     def IMallocSpy_PreRealloc(
         self,
@@ -261,41 +377,104 @@ class BytesTrackingMallocSpy(COMObject):
         ppNewRequest: "_Pointer[c_void_p]",
         fSpyed: int,
     ) -> int:
-        self._pending = cbRequest
-        if fSpyed and pRequest:
-            self._freed += self._sizes.pop(pRequest, 0)
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
         # `ppNewRequest` is an [out] parameter that `PreRealloc` must write.
         # Write `pRequest` to pass through the original pointer unchanged.
         # (A spy that extends/modifies the allocation would write a different
         # pointer here.)
         # See also https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-imallocspy-prerealloc
-        if ppNewRequest:
-            ppNewRequest[0] = pRequest
+        try:
+            if ppNewRequest:
+                ppNewRequest[0] = pRequest
+            old_size = self._sizes.get(pRequest, 0) if fSpyed and pRequest else 0
+            self._pending_stack().append((cbRequest, old_size, pRequest, bool(fSpyed)))
+        except Exception:
+            self.callback_errors += 1
         return cbRequest
 
     def IMallocSpy_PostRealloc(self, this: int, pActual: int, fSpyed: int) -> int:
-        if pActual:
-            self._sizes[pActual] = self._pending
-            self._allocated += self._pending
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
+        try:
+            cbRequest, old_size, p_old, old_spyed = self._pop_pending()
+            if pActual:
+                if old_spyed and p_old:
+                    self._sizes.pop(p_old, None)
+                    self._freed += old_size
+                self._sizes[pActual] = cbRequest
+                self._allocated += cbRequest
+            elif cbRequest == 0 and old_spyed and p_old:
+                # Reallocating to zero bytes frees the old block.
+                self._sizes.pop(p_old, None)
+                self._freed += old_size
+            # Otherwise the realloc failed and the old block is still
+            # allocated, so it stays in `_sizes` and nothing is counted.
+        except Exception:
+            self.callback_errors += 1
         return pActual
 
     def IMallocSpy_PreGetSize(self, this: int, pRequest: int, fSpyed: int) -> int:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
         return pRequest
 
     def IMallocSpy_PostGetSize(self, this: int, cbActual: int, fSpyed: int) -> int:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
         return cbActual
 
     def IMallocSpy_PreDidAlloc(self, this: int, pRequest: int, fSpyed: int) -> int:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
         return pRequest
 
     def IMallocSpy_PostDidAlloc(
         self, this: int, pRequest: int, fSpyed: int, fActual: int
     ) -> int:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
         return fActual
 
-    def IMallocSpy_PreHeapMinimize(self, this: int) -> None: ...
+    def IMallocSpy_PreHeapMinimize(self, this: int) -> None:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
 
-    def IMallocSpy_PostHeapMinimize(self, this: int) -> None: ...
+    def IMallocSpy_PostHeapMinimize(self, this: int) -> None:
+        try:
+            self._enter_callback()
+        except BaseException:
+            # Pending exception from the C caller; see
+            # `_discard_pending_exception`.
+            self.swallowed_exceptions += 1
 
     def get_allocated_bytes(self) -> int:
         return self._allocated
@@ -336,41 +515,93 @@ class ProcessMemoryDiffDetector:
         return self._get_memory_func() - self._baseline
 
 
+# The spy currently registered with COM, if any.  Only one spy can be
+# registered in a process, and a spy whose tracked blocks are still
+# outstanding cannot be revoked (see `ComAllocationDiffDetector.__exit__`),
+# so the detector keeps and reuses that spy instead of registering a new
+# one for every measurement.
+_shared_spy: BytesTrackingMallocSpy | None = None
+_shared_depth = 0  # nested detectors sharing `_shared_spy`
+_shared_lock = threading.Lock()
+
+
 class ComAllocationDiffDetector:
+    """Measure net COM task allocation bytes with an ``IMallocSpy``.
+
+    ``get_diff()`` is relative to the net bytes when the detector was
+    entered, so blocks leaked by an earlier measurement do not count
+    towards a later one.
+    """
+
     def __init__(self):
-        self._spy = BytesTrackingMallocSpy()
+        self._spy: BytesTrackingMallocSpy | None = None
+        self._baseline = 0
 
     def __enter__(self) -> "ComAllocationDiffDetector":
-        _CoRegisterMallocSpy(self._spy)
+        global _shared_spy, _shared_depth
+        with _shared_lock:
+            if _shared_spy is None:
+                spy = BytesTrackingMallocSpy()
+                _CoRegisterMallocSpy(spy)
+                _shared_spy = spy
+            elif _shared_depth == 0:
+                # A previous measurement left this spy registered with a
+                # revoke pending.  If its outstanding blocks have since
+                # been freed, COM completed the revoke on its own and a
+                # fresh spy can be registered; if registering fails with
+                # `CO_E_OBJISREG`, the old spy is still the registered one
+                # and this measurement reuses it.
+                spy = BytesTrackingMallocSpy()
+                try:
+                    _CoRegisterMallocSpy(spy)
+                except OSError as e:
+                    if e.winerror != hresult.CO_E_OBJISREG:
+                        raise
+                else:
+                    _shared_spy = spy
+            self._spy = _shared_spy
+            _shared_depth += 1
+            self._baseline = self._spy.get_net_bytes()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        # Avoid failing here when revoking the spy raises an exception because
-        # some memory it tracked has not been freed yet.
-        err = None
-        for _ in (0, 1):
+        global _shared_spy, _shared_depth
+        with _shared_lock:
+            _shared_depth -= 1
+            if _shared_depth > 0:
+                return
+            # Release Python objects that own tracked blocks, so that only
+            # blocks with no owner (leaks, or blocks retained by COM
+            # itself) are still outstanding.
+            gc.collect()
             try:
                 # `CoRevokeMallocSpy` fails with `E_ACCESSDENIED` while any
-                # memory block the spy tracked has not been freed yet.
+                # memory block the spy tracked has not been freed yet, and
+                # notes internally that a revoke is pending: when the
+                # outstanding blocks are freed, the revoke completes on its
+                # own.  Freeing the outstanding blocks here instead would
+                # be unsafe, because the spy cannot tell a leaked block
+                # from one that a live object or COM itself still owns;
+                # freeing the latter is a use-after-free or double-free.
                 _CoRevokeMallocSpy()
             except OSError as e:
-                err = e
-                if e.winerror != hresult.E_ACCESSDENIED:
-                    raise e
-                # Run `gc.collect()` instead of calling `CoTaskMemFree` here.
-                # This detector frees the blocks by releasing the Python
-                # objects that own them, avoiding a use-after-free.
-                gc.collect()
-                # `get_diff()` is expected to be called inside the `with`
-                # block, so this cleanup does not affect the measured leak.
-            if err is None:
-                return
-            # Try to revoke the spy again, expecting the memory blocks to have
-            # been freed.
-        raise err
+                if e.winerror == hresult.E_ACCESSDENIED:
+                    # The spy stays registered until the outstanding
+                    # blocks are freed.  Keep it as the shared spy so the
+                    # next measurement reuses it with a fresh baseline,
+                    # instead of failing to register a new spy.  The leak
+                    # itself is reported through `get_diff()`, so exiting
+                    # must not raise here.
+                    return
+                if e.winerror != hresult.CO_E_OBJNOTREG:
+                    raise
+                # The pending revoke already completed when the last
+                # outstanding block was freed.
+            _shared_spy = None
 
     def get_diff(self) -> int:
-        return self._spy.get_net_bytes()
+        assert self._spy is not None
+        return self._spy.get_net_bytes() - self._baseline
 
 
 def create_memdiff_detector(

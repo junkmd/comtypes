@@ -179,6 +179,43 @@ class Test_create_memdiff_detector(unittest.TestCase):
             # After cleanup, leak should be gone (net 0)
             self.assertEqual(detector.get_diff(), 0)
 
+    def test_mallocspy_leak_does_not_poison_next_detector(self):
+        malloc = CoGetMalloc()
+        leaked_ptrs = []
+
+        def cleanup():
+            for ptr in leaked_ptrs:
+                malloc.Free(ptr)
+            leaked_ptrs.clear()
+            # Entering and exiting a detector revokes the shared spy once
+            # no tracked block is outstanding, leaving no spy registered
+            # for later tests.
+            with create_memdiff_detector("mallocspy"):
+                pass
+
+        self.addCleanup(cleanup)
+        # A block that is still outstanding when the detector exits cannot
+        # be revoked, but exiting must not raise: the leak is reported by
+        # `get_diff()` instead.
+        with create_memdiff_detector("mallocspy") as detector:
+            leaked_ptrs.append(malloc.Alloc(100))
+            self.assertEqual(detector.get_diff(), 100)
+        # The next detector reuses the still-registered spy with a fresh
+        # baseline, so the earlier leak does not count towards it and
+        # registering does not fail with `CO_E_OBJISREG`.
+        with create_memdiff_detector("mallocspy") as detector:
+            ptr = malloc.Alloc(50)
+            malloc.Free(ptr)
+            self.assertEqual(detector.get_diff(), 0)
+        # Freeing the leaked block lets the pending revoke complete, and
+        # a later detector registers and revokes a fresh spy.
+        malloc.Free(leaked_ptrs.pop())
+        with create_memdiff_detector("mallocspy") as detector:
+            self.assertEqual(detector.get_diff(), 0)
+        spy = BytesTrackingMallocSpy()
+        _CoRegisterMallocSpy(spy)
+        _CoRevokeMallocSpy()
+
 
 class Test_find_memleak(unittest.TestCase):
     def setUp(self):
@@ -239,6 +276,37 @@ class Test_find_memleak(unittest.TestCase):
         # Call find_memleak - it should not detect a leak
         leak_amount = find_memleak(no_leak, target="mallocspy")
         # The leak amount should be 0 (no net allocations)
+        self.assertEqual(leak_amount, 0)
+
+    def test_find_memleak_mallocspy_leak_then_no_leak(self):
+        malloc = CoGetMalloc()
+        leaked_ptrs = []
+
+        def cleanup():
+            for ptr in leaked_ptrs:
+                malloc.Free(ptr)
+            leaked_ptrs.clear()
+            with create_memdiff_detector("mallocspy"):
+                pass
+
+        self.addCleanup(cleanup)
+
+        def leak():
+            leaked_ptrs.append(malloc.Alloc(64))
+
+        # Warmup calls are not measured; the three measured calls leak
+        # 64 bytes each.  The leak is returned as a byte count instead of
+        # raising from `CoRevokeMallocSpy`, so the caller can assert on it.
+        leak_amount = find_memleak(leak, loops=(1, 3), target="mallocspy")
+        self.assertEqual(leak_amount, 192)
+
+        def no_leak():
+            ptr = malloc.Alloc(64)
+            malloc.Free(ptr)
+
+        # The still-registered spy is reused, and the earlier leak does
+        # not make this measurement look like a leak.
+        leak_amount = find_memleak(no_leak, loops=(1, 3), target="mallocspy")
         self.assertEqual(leak_amount, 0)
 
     def test_find_memleak_invalid_taget(self):

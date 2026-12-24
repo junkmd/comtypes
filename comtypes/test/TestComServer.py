@@ -1,3 +1,4 @@
+import gc
 import logging
 import os
 import sys
@@ -141,6 +142,45 @@ class TestComServer(
     # HRESULT MixedInOut([in] int a, [out] int *b, [in] int c, [out] int *d);
     def MixedInOut(self, a, c):
         return a + 1, c + 1
+
+
+################################################################
+# Server-side memory leak measurement helpers.
+#
+# The client tests call `memleak_snapshot()` through `eval`, so no IDL
+# change is needed.  The spy is registered once and kept registered:
+# this process exists only to serve tests, and keeping the spy avoids
+# the `CoRevokeMallocSpy` failure that a leaked block would cause.
+# Measurements are baseline differences, so a spy that stays
+# registered does not disturb later measurements.
+_memleak_spy = None
+_leaked_bstrs = []
+
+
+def memleak_snapshot():
+    """Return net COM task bytes and allocated Python blocks."""
+    global _memleak_spy
+    if _memleak_spy is None:
+        from comtypes.malloc import _CoRegisterMallocSpy
+        from comtypes.test.find_memleak import BytesTrackingMallocSpy
+
+        _memleak_spy = BytesTrackingMallocSpy()
+        _CoRegisterMallocSpy(_memleak_spy)
+    gc.collect()
+    return _memleak_spy.get_net_bytes(), sys.getallocatedblocks()
+
+
+def leak_bstr():
+    """Keep one more `BSTR` alive, for leak detection tests."""
+    _leaked_bstrs.append(comtypes.BSTR("x" * 64))
+    return len(_leaked_bstrs)
+
+
+def clear_leaked_bstrs():
+    """Release the `BSTR` objects kept by `leak_bstr`."""
+    _leaked_bstrs.clear()
+    gc.collect()
+    return 0
 
 
 if __name__ == "__main__":

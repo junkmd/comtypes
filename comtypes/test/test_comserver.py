@@ -116,6 +116,72 @@ class BaseServerTest:
         self._find_memleak(func)
 
 
+class ServerMemleakProbe:
+    """Probe server-side leak detection through `eval` snapshots.
+
+    Only for local-server classes: the snapshot registers a mallocspy
+    in the server process, which must not be this process.
+    """
+
+    def create_object(self): ...
+
+    def _snapshot(self, obj):
+        return obj.eval("memleak_snapshot()")
+
+    def test_server_memleak_detects_leak(self):
+        obj = self.create_object()
+        self._snapshot(obj)  # Register the spy in the server process.
+        for _ in range(10):
+            obj.eval("leak_bstr()")
+        obj.eval("clear_leaked_bstrs()")
+        net0, blocks0 = self._snapshot(obj)
+        for _ in range(100):
+            obj.eval("leak_bstr()")
+        net1, blocks1 = self._snapshot(obj)
+        obj.eval("clear_leaked_bstrs()")
+        net2, blocks2 = self._snapshot(obj)
+        self.assertGreater(
+            net1 - net0,
+            100 * 64,
+            f"net {net0} -> {net1} -> {net2}, "
+            f"blocks {blocks0} -> {blocks1} -> {blocks2}",
+        )
+        self.assertLess(
+            net2 - net0,
+            net1 - net0,
+            f"net {net0} -> {net1} -> {net2}, "
+            f"blocks {blocks0} -> {blocks1} -> {blocks2}",
+        )
+
+    def test_server_memleak_snapshot_no_leak(self):
+        obj = self.create_object()
+        self._snapshot(obj)  # Register the spy in the server process.
+
+        def exercise():
+            obj.id
+            obj.name
+            obj.name = "abcde"
+            obj.SetName("abcde")
+            obj.eval("(1, 2, 3)")
+
+        for _ in range(100):
+            exercise()
+        net0, blocks0 = self._snapshot(obj)
+        for _ in range(1000):
+            exercise()
+        net1, blocks1 = self._snapshot(obj)
+        self.assertEqual(
+            net1 - net0,
+            0,
+            f"net {net0} -> {net1}, blocks {blocks0} -> {blocks1}",
+        )
+        self.assertEqual(
+            blocks1 - blocks0,
+            0,
+            f"net {net0} -> {net1}, blocks {blocks0} -> {blocks1}",
+        )
+
+
 class TestInproc(BaseServerTest, unittest.TestCase):
     # The server runs in this process, so `mallocspy` can count its COM task
     # allocations exactly.
@@ -127,7 +193,7 @@ class TestInproc(BaseServerTest, unittest.TestCase):
         )
 
 
-class TestLocalServer(BaseServerTest, unittest.TestCase):
+class TestLocalServer(ServerMemleakProbe, BaseServerTest, unittest.TestCase):
     # The server runs in a separate process, so `mallocspy` cannot see its
     # allocations. Measure this process's committed memory instead.
     _memleak_target = "private_usage"
@@ -177,7 +243,7 @@ class TestInproc_win32com(BaseServerTest, unittest.TestCase):
 
 
 @unittest.skipIf(IMPORT_PYWIN32_FAILED, "This depends on 'pywin32'.")
-class TestLocalServer_win32com(BaseServerTest, unittest.TestCase):
+class TestLocalServer_win32com(ServerMemleakProbe, BaseServerTest, unittest.TestCase):
     # The server runs in a separate process, so `mallocspy` cannot see its
     # allocations. Measure this process's committed memory instead.
     _memleak_target = "private_usage"
