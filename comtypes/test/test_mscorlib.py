@@ -1,7 +1,7 @@
 import unittest
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
-from comtypes.automation import DISPATCH_PROPERTYGET, IDispatch
+from comtypes.automation import IDispatch
 from comtypes.client import CreateObject, GetModule
 
 # LIBID of the mscorlib type library.
@@ -73,11 +73,10 @@ class Test_MscorlibActivation(unittest.TestCase):
         with self.assertRaises(AttributeError):
             obj.Count
         # Calling by name through the inherited IDispatch works.
-        (dispid,) = obj.GetIDsOfNames("Add")
-        obj.Invoke(dispid, "item")
-        (count_dispid,) = obj.GetIDsOfNames("Count")
-        count = obj.Invoke(count_dispid, _invkind=DISPATCH_PROPERTYGET)
-        self.assertEqual(count, 1)
+        (add_id,) = obj.GetIDsOfNames("Add")
+        self.assertEqual(obj.Invoke(add_id, "item"), 0)
+        (contains_id,) = obj.GetIDsOfNames("Contains")
+        self.assertTrue(obj.Invoke(contains_id, "item"))
 
     def test_arraylist_ilist_and_icollection(self):
         # Explicitly specifying interfaces defined in mscorlib works:
