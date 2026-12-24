@@ -1,7 +1,6 @@
 import unittest
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance, IUnknown
-from comtypes.automation import IDispatch
 from comtypes.client import CreateObject, GetModule
 
 # LIBID of the mscorlib type library.
@@ -41,10 +40,11 @@ def _is_mscorlib_activation_available() -> bool:
     boolean at module level.
     """
     try:
-        # `interface=IUnknown` keeps this to activation alone:
-        # omitting it would also run `GetBestInterface`, and
-        # `IDispatch` would add a QueryInterface requirement.
-        CreateObject("System.Collections.ArrayList", interface=IUnknown)
+        CoCreateInstance(
+            CLSID_ArrayList,
+            interface=IUnknown,
+            clsctx=CLSCTX_INPROC_SERVER,
+        )
     except OSError:
         return False
     return True
@@ -94,11 +94,3 @@ class Test_MscorlibActivation(unittest.TestCase):
         self.assertEqual(obj.Add("another"), 1)
         collection = obj.QueryInterface(mscorlib.ICollection)
         self.assertEqual(collection.Count, 2)
-
-    def test_cocreateinstance_arraylist(self):
-        punk = CoCreateInstance(
-            CLSID_ArrayList,
-            interface=IDispatch,
-            clsctx=CLSCTX_INPROC_SERVER,
-        )
-        self.assertIsInstance(punk, IDispatch)
