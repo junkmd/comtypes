@@ -65,7 +65,10 @@ class Test_MscorlibActivation(unittest.TestCase):
             with self.subTest(progid=progid):
                 _report_registration(progid)
                 try:
-                    obj = CreateObject(progid)
+                    # The generated `_ArrayList`-style interfaces do not
+                    # expose `Add`/`Push`/... under those names, so use
+                    # late-bound dispatch for the method call below.
+                    obj = CreateObject(progid, dynamic=True)
                 except OSError as e:
                     print(
                         f"mscorlib probe: CreateObject({progid!r}) failed "
