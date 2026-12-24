@@ -1,6 +1,6 @@
 import unittest
 
-from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance, IUnknown
+from comtypes import GUID, CoCreateInstance
 from comtypes.client import CreateObject, GetModule
 
 # LIBID of the mscorlib type library.
@@ -40,11 +40,7 @@ def _is_mscorlib_activation_available() -> bool:
     boolean at module level.
     """
     try:
-        CoCreateInstance(
-            CLSID_ArrayList,
-            interface=IUnknown,
-            clsctx=CLSCTX_INPROC_SERVER,
-        )
+        CoCreateInstance(CLSID_ArrayList)
     except OSError:
         return False
     return True
