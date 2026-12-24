@@ -73,9 +73,8 @@ class Test_MscorlibActivation(unittest.TestCase):
         with self.assertRaises(AttributeError):
             obj.Count
         # Calling by name through the inherited IDispatch works.
-        (add_id,) = obj.GetIDsOfNames("Add")
+        add_id, contains_id = obj.GetIDsOfNames("Add", "Contains")
         self.assertEqual(obj.Invoke(add_id, "item"), 0)
-        (contains_id,) = obj.GetIDsOfNames("Contains")
         self.assertTrue(obj.Invoke(contains_id, "item"))
 
     def test_arraylist_ilist_and_icollection(self):
