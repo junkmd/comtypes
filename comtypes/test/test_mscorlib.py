@@ -2,7 +2,7 @@ import unittest
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
 from comtypes.automation import DISPATCH_PROPERTYGET, IDispatch
-from comtypes.client import CreateObject
+from comtypes.client import CreateObject, GetModule
 
 CLSID_ArrayList = GUID("{6896B49D-7AFB-34DC-934E-5ADD38EEEE39}")
 
@@ -63,6 +63,38 @@ class Test_MscorlibActivation(unittest.TestCase):
                 (count_dispid,) = obj.GetIDsOfNames("Count")
                 count = obj.Invoke(count_dispid, _invkind=DISPATCH_PROPERTYGET)
                 self.assertEqual(count, 1)
+
+    def test_interface_specification_probe(self):
+        mod = GetModule(("{BED7F4EA-1A96-11D2-8F08-00A0C9A6186D}",))
+        names = [n for n in dir(mod) if "List" in n or "Array" in n]
+        print(f"mscorlib probe: generated names={names}")
+        for name in names:
+            interface = getattr(mod, name)
+            try:
+                obj = CreateObject("System.Collections.ArrayList", interface=interface)
+            except Exception as e:
+                print(f"mscorlib probe: interface={name} create failed: {e!r}")
+                continue
+            print(f"mscorlib probe: interface={name} created: {obj!r}")
+            for attr in ("Add", "Count"):
+                try:
+                    value = getattr(obj, attr)
+                except Exception as e:
+                    print(f"mscorlib probe: interface={name} {attr} failed: {e!r}")
+                else:
+                    print(f"mscorlib probe: interface={name} {attr}={value!r}")
+                    if attr == "Add":
+                        try:
+                            print(
+                                f"mscorlib probe: interface={name} "
+                                f"Add('item')={value('item')!r} "
+                                f"Count={obj.Count!r}"
+                            )
+                        except Exception as e:
+                            print(
+                                f"mscorlib probe: interface={name} "
+                                f"Add('item') failed: {e!r}"
+                            )
 
     def test_cocreateinstance_arraylist(self):
         punk = CoCreateInstance(
