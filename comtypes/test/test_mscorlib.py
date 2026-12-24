@@ -73,7 +73,11 @@ class Test_MscorlibActivation(unittest.TestCase):
         with self.assertRaises(AttributeError):
             obj.Count
         # Calling by name through the inherited IDispatch works.
-        add_id, contains_id = obj.GetIDsOfNames("Add", "Contains")
+        # `GetIDsOfNames` with multiple names treats all but the
+        # first as parameter names of that member, so each member
+        # name is looked up separately.
+        (add_id,) = obj.GetIDsOfNames("Add")
+        (contains_id,) = obj.GetIDsOfNames("Contains")
         self.assertEqual(obj.Invoke(add_id, "item"), 0)
         self.assertTrue(obj.Invoke(contains_id, "item"))
 
