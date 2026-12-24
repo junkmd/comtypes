@@ -5,7 +5,7 @@ import unittest
 import winreg
 
 from comtypes import CLSCTX_INPROC_SERVER, GUID, CoCreateInstance
-from comtypes.automation import IDispatch
+from comtypes.automation import DISPATCH_PROPERTYGET, IDispatch
 from comtypes.client import CreateObject
 
 # The COM registration of .NET Framework BCL types such as
@@ -65,10 +65,7 @@ class Test_MscorlibActivation(unittest.TestCase):
             with self.subTest(progid=progid):
                 _report_registration(progid)
                 try:
-                    # The generated `_ArrayList`-style interfaces do not
-                    # expose `Add`/`Push`/... under those names, so use
-                    # late-bound dispatch for the method call below.
-                    obj = CreateObject(progid, dynamic=True)
+                    obj = CreateObject(progid, interface=IDispatch)
                 except OSError as e:
                     print(
                         f"mscorlib probe: CreateObject({progid!r}) failed "
@@ -77,8 +74,22 @@ class Test_MscorlibActivation(unittest.TestCase):
                     self.assertIn(e.winerror, KNOWN_ACTIVATION_FAILURES)
                     continue
                 print(f"mscorlib probe: CreateObject({progid!r}) succeeded: {obj!r}")
-                getattr(obj, method)(*args)
-                self.assertEqual(obj.Count, 1)
+                # Neither the generated `_ArrayList`-style interfaces nor
+                # lazybind expose `Add`/`Push`/... under those names, so
+                # report what the type information actually contains and
+                # call through IDispatch by name.
+                tinfo = obj.GetTypeInfo(0)
+                ta = tinfo.GetTypeAttr()
+                names = [
+                    tinfo.GetNames(tinfo.GetFuncDesc(i).memid)[0]
+                    for i in range(ta.cFuncs)
+                ]
+                print(f"mscorlib probe: {progid} typeinfo funcs={names}")
+                (dispid,) = obj.GetIDsOfNames(method)
+                obj.Invoke(dispid, *args)
+                (count_dispid,) = obj.GetIDsOfNames("Count")
+                count = obj.Invoke(count_dispid, _invkind=DISPATCH_PROPERTYGET)
+                self.assertEqual(count, 1)
 
     def test_cocreateinstance_arraylist(self):
         _report_environment()
