@@ -15,15 +15,22 @@ def _is_mscorlib_activation_available() -> bool:
     `Assembly=mscorlib, Version=2.0.0.0`, so activation needs the CLR
     v2 (.NET Framework 3.5) unless the host process opts into legacy
     activation on CLR v4.  On a .NET Framework 4.x-only machine the
-    shim fails with CLR_E_SHIM_RUNTIMELOAD.  Probing by activation
-    itself is the ground truth; the created object is released before
-    returning, so only the boolean survives at module level.
+    shim fails with CLR_E_SHIM_RUNTIMELOAD.
+
+    No LBYL check decides this: `GetModule` success only proves the
+    type library is registered, the registry `NDP` install flags and
+    `ICLRMetaHost::GetRuntime` only prove a runtime is present, and
+    neither accounts for the host process's activation policy, under
+    which activation can succeed on CLR v4 without CLR v2 installed
+    or fail with another runtime already bound as the legacy one.
+    So probe EAFP-style by activating; the created object is not
+    assigned anywhere and is released immediately, leaving only the
+    boolean at module level.
     """
     try:
-        obj = CreateObject("System.Collections.ArrayList", interface=IDispatch)
+        CreateObject("System.Collections.ArrayList", interface=IDispatch)
     except OSError:
         return False
-    del obj
     return True
 
 
