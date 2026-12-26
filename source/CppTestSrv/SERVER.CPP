@@ -21,6 +21,7 @@
 #include "CoComtypesDispPutRefTest.h"
 #include "CoOutRecordTest.h"
 #include "CoCArrayStructFieldTest.h"
+#include "CoOptionalOutTest.h"
 
 
 ///////////////////////////////////////////////////////////
@@ -123,6 +124,12 @@ CFactoryData g_FactoryDataArray[] =
 		L"Fixed-size array record test component",
 		L"Comtypes.CArrayStructFieldTest.1",
 		L"Comtypes.CArrayStructFieldTest",
+		&LIBID_ComtypesCppTestSrvLib,
+		NULL, 0},
+	{&CLSID_CoOptionalOutTest, COptionalOutTest::CreateInstance,
+		L"Comtypes component for [out, optional] interface-pointer tests",
+		L"Comtypes.OptionalOutTest.1",
+		L"Comtypes.OptionalOutTest",
 		&LIBID_ComtypesCppTestSrvLib,
 		NULL, 0}
 } ;
