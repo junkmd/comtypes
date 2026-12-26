@@ -429,6 +429,27 @@ dispinterface IDispPutRefTest
 };
 
 
+
+// Interface IOptionalOutTest
+// Test double for the shape reported in issue #210: [out, optional]
+// interface-pointer parameters whose type library entries carry an
+// integer default value. Whether MIDL accepts this declaration, and
+// what comtypes generates from the resulting type library, is part of
+// what the probe records.
+[
+	object,
+	uuid(5A4F2CFF-89F7-4561-AAD6-D0CBCCE3A725),
+	oleautomation
+]
+interface IOptionalOutTest : IUnknown
+{
+	HRESULT QueryItem([in] LONG index,
+	                  [out] IUnknown** item,
+	                  [out, optional, defaultvalue(0)] IUnknown** placedElements,
+	                  [out, optional, defaultvalue(0)] IUnknown** unplacedElements);
+} ;
+
+
 //
 // Component and type library descriptions
 //
@@ -676,5 +697,15 @@ library ComtypesCppTestSrvLib
 	coclass CoCArrayStructFieldTest
 	{
 		[default] interface ICArrayStructFieldTest ;
+	} ;
+
+	// CoOptionalOutTest
+	[
+		uuid(2621D92E-AA05-46CA-A160-B05E5A0C41AE),
+		helpstring("Comtypes component for [out, optional] interface-pointer tests.")
+	]
+	coclass CoOptionalOutTest
+	{
+		[default] interface IOptionalOutTest ;
 	} ;
 } ;
