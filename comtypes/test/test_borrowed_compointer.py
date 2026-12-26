@@ -15,31 +15,59 @@ class PointerField(ctypes.Structure):
 
 
 class BorrowedCOMPointerTest(unittest.TestCase):
-    def test_destroying_view_does_not_release_the_com_reference(self):
-        for make_holder in (ctypes.pointer, PointerField):
-            with self.subTest(make_holder=make_holder):
-                owner = Owner()
-                pointer = owner.QueryInterface(IUnknown)
-                # Keep the COM object alive on the failing path so cleanup is safe.
-                pointer.AddRef()
-                holder = make_holder(pointer)
-                if isinstance(holder, PointerField):
-                    view = holder.pointer
-                else:
-                    view = holder.contents
-                self.assertIs(view._b_base_, holder)
-                self.assertEqual(owner._refcnt.value, 2)
+    def test_destroying_contents_view_does_not_release(self):
+        owner = Owner()
+        pointer = owner.QueryInterface(IUnknown)
+        # An extra reference keeps the object alive even if destroying
+        # the view wrongly releases one, so cleanup stays safe.
+        pointer.AddRef()
+        holder = ctypes.pointer(pointer)
+        view = holder.contents
+        self.assertIs(view._b_base_, holder)
+        self.assertEqual(owner._refcnt.value, 2)
 
-                del view
-                gc.collect()
-                remaining = owner._refcnt.value
-                if remaining == 2:
-                    pointer.Release()
-                del holder, pointer
-                gc.collect()
+        try:
+            del view
+            gc.collect()
+            self.assertEqual(owner._refcnt.value, 2)
+            # Release the extra reference. This is only reached when
+            # the view did not release one of its own.
+            pointer.Release()
+        finally:
+            # Unconditional cleanup: destroying `pointer` releases the
+            # QueryInterface reference, bringing the count to zero on
+            # both the passing and the failing path.
+            del holder, pointer
+            gc.collect()
 
-                self.assertEqual(remaining, 2)
-                self.assertEqual(owner._refcnt.value, 0)
+        self.assertEqual(owner._refcnt.value, 0)
+
+    def test_destroying_field_view_does_not_release(self):
+        owner = Owner()
+        pointer = owner.QueryInterface(IUnknown)
+        # An extra reference keeps the object alive even if destroying
+        # the view wrongly releases one, so cleanup stays safe.
+        pointer.AddRef()
+        holder = PointerField(pointer)
+        view = holder.pointer
+        self.assertIs(view._b_base_, holder)
+        self.assertEqual(owner._refcnt.value, 2)
+
+        try:
+            del view
+            gc.collect()
+            self.assertEqual(owner._refcnt.value, 2)
+            # Release the extra reference. This is only reached when
+            # the view did not release one of its own.
+            pointer.Release()
+        finally:
+            # Unconditional cleanup: destroying `pointer` releases the
+            # QueryInterface reference, bringing the count to zero on
+            # both the passing and the failing path.
+            del holder, pointer
+            gc.collect()
+
+        self.assertEqual(owner._refcnt.value, 0)
 
     def test_variant_and_returned_pointer_own_separate_references(self):
         owner = Owner()
