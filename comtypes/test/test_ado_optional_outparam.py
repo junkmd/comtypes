@@ -30,6 +30,12 @@ from comtypes.client import CreateObject
 
 
 def _find_provider() -> str | None:
+    # The provider must match this process's bitness: Jet ships with
+    # Windows but is 32-bit only, and there is no 64-bit Jet. A 64-bit
+    # process can only use ACE, which arrives with Office, the Access
+    # Runtime, or the Access Database Engine redistributable, so its
+    # presence depends on the machine. That is why the candidates
+    # differ by bitness instead of naming one provider.
     if struct.calcsize("P") == 4:
         candidates = ("Microsoft.Jet.OLEDB.4.0",)
     else:
@@ -38,6 +44,9 @@ def _find_provider() -> str | None:
         try:
             winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, name + r"\CLSID"))
         except OSError:
+            # Not registered for this bitness; try the next candidate
+            # rather than failing, because absence is an environment
+            # difference, not a test failure.
             continue
         return name
     return None
@@ -58,6 +67,9 @@ def _probe_ado() -> bool:
     `Connection.Execute`, so it cannot overwrite `VARIANT.missing`.
     """
     if PROVIDER is None:
+        # Expected on 64-bit machines without ACE (including CI): the
+        # test skips there instead of failing, and runs where a
+        # provider exists.
         print("ADO probe: no Jet/ACE provider registered for this bitness")
         return False
     try:
@@ -76,6 +88,9 @@ ADO_AVAILABLE = _probe_ado()
 
 
 def _restore_missing() -> None:
+    # On main, Execute overwrites the shared VARIANT.missing. Restore
+    # it around the test so the corruption this probe demonstrates
+    # does not leak into other tests in the same process.
     fresh = VARIANT()
     fresh.vt = VT_ERROR
     fresh._.scode = hresult.DISP_E_PARAMNOTFOUND
