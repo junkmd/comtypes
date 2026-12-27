@@ -142,10 +142,14 @@ class TestConnectionExecute(unittest.TestCase):
             f"VARIANT.missing vt={VARIANT.missing.vt} "
             f"value={VARIANT.missing.value!r}"
         )
+        # Open with a source and the connection, omitting the
+        # remaining optional VARIANT parameters. If VARIANT.missing
+        # was overwritten above, those omissions send the record
+        # count instead of the missing marker and ADO rejects them.
         recordset = CreateObject("ADODB.Recordset")
         open_error = None
         try:
-            recordset.Open()
+            recordset.Open("SELECT id FROM t", self.connection)
             print(f"Recordset.Open() state={recordset.State}")
             recordset.Close()
         except Exception as err:  # noqa: BLE001 - recorded, asserted below
