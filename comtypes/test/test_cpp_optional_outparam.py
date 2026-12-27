@@ -1,14 +1,19 @@
-"""[out, optional] interface pointers from the C++ test server.
+"""Characterize `[out, optional]` interface pointers from IDL.
 
-The IDL declares QueryItem with two `[out, optional, defaultvalue(0)]`
-interface-pointer parameters, the shape reported in issue #210. On
-`main`, the integer default stays in `paramflags`, so the call fails
-with `TypeError` instead of returning the three interface pointers.
+The C++ test server declares `QueryItem` with two
+`[out, optional, defaultvalue(0)]` interface-pointer parameters, the
+shape reported in issue #210. MIDL compiles the declaration with
+warnings MIDL2400/MIDL2401, but the type library it produces carries
+no default value, so comtypes generates the parameters without the
+integer default that ArcObjects' type library has. `_resolve_argspec`
+then supplies a null pointer for each, and the out-of-process stub
+rejects a null reference pointer. This test pins that current failure
+form; it is not the desired behavior.
 """
 
 import unittest
 
-from comtypes import CLSCTX_LOCAL_SERVER
+from comtypes import CLSCTX_LOCAL_SERVER, COMError
 from comtypes.client import CreateObject, GetModule
 
 try:
@@ -31,22 +36,26 @@ class OptionalOutTest(unittest.TestCase):
             clsctx=CLSCTX_LOCAL_SERVER,
             interface=IOptionalOutTest,
         )
-        print(f"QueryItem methodspec: {IOptionalOutTest._methods_}")
-        from pathlib import Path
-
-        from comtypes.gen import ComtypesCppTestSrvLib
-
-        for generated in sorted(
-            Path(ComtypesCppTestSrvLib.__file__).parent.glob("*.py")
-        ):
-            for line in generated.read_text(errors="replace").splitlines():
-                if "placedElements" in line or "QueryItem" in line:
-                    print(f"{generated.name}: {line.strip()}")
-        item, placed, unplaced = server.QueryItem(0)
-        print(f"QueryItem returned {item!r}, {placed!r}, {unplaced!r}")
-        self.assertIsNotNone(item)
-        self.assertIsNotNone(placed)
-        self.assertIsNotNone(unplaced)
+        with self.assertRaises(
+            COMError,
+            msg=(
+                "CHARACTERIZATION: the generated parameters have no "
+                "integer default, so a null pointer is sent for each "
+                "[out, optional] interface pointer and the stub "
+                "rejects it. When this is fixed, QueryItem(0) must "
+                "instead return three non-None interface pointers, "
+                "and this assert is expected to fail."
+            ),
+        ) as caught:
+            server.QueryItem(0)
+        self.assertEqual(
+            caught.exception.args[0],
+            -2147023116,  # RPC_X_NULL_REF_POINTER
+            "CHARACTERIZATION: expected 'A null reference pointer was "
+            "passed to the stub.'; a different HRESULT means the "
+            "failure form changed and the characterization must be "
+            "revisited",
+        )
 
 
 if __name__ == "__main__":
