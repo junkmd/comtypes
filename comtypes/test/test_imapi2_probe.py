@@ -1,8 +1,4 @@
-"""Probe the generated form of IMAPI2 [out, optional] parameters.
-
-Prints the generated COMMETHOD lines mentioning ISRC or optional,
-and whether the objects are reachable through CreateObject.
-"""
+"""Probe the generated form of IMAPI2 [out, optional] parameters."""
 
 import pathlib
 import unittest
@@ -17,10 +13,13 @@ class TestIMAPI2Probe(unittest.TestCase):
         module = GetModule((IMAPI2_LIBID, 1, 0, 0))
         print(f"IMAPI2 module: {module.__file__}")
         gen_dir = pathlib.Path(module.__file__).parent
-        for path in sorted(gen_dir.glob("*.py")):
-            for line in path.read_text(errors="replace").splitlines():
-                if "ISRC" in line or "'optional'" in line:
-                    print(f"{path.name}: {line.strip()}")
+        for path in sorted(gen_dir.glob("_2735412F*.py")):
+            lines = path.read_text(errors="replace").splitlines()
+            for i, line in enumerate(lines):
+                if "ISRC" in line or "'out', 'optional'" in line:
+                    for context in lines[max(0, i - 3) : i + 2]:
+                        print(f"{path.name}: {context.strip()}")
+                    print("---")
         for progid in (
             "IMAPI2.MsftDiscMaster2",
             "IMAPI2.MsftRawCDImageCreator",
