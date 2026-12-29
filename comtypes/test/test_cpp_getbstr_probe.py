@@ -37,11 +37,9 @@ class GetBstrProbe(unittest.TestCase):
             clsctx=CLSCTX_LOCAL_SERVER,
             interface=IOptionalOutTest,
         )
-        try:
-            result = server.GetBstr()
-            print(f"GetBstr() omitted returned: {result!r}")
-        except Exception as exc:
-            print(f"GetBstr() omitted raised: {type(exc).__name__}: {exc!r}")
+        result = server.GetBstr()
+        print(f"GetBstr() omitted returned: {result!r}")
+        self.assertEqual(result, "spam")
         slot = BSTR()
         try:
             result = getattr(server, "_IOptionalOutTest__com_GetBstr")(

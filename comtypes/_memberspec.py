@@ -73,7 +73,16 @@ def _resolve_argspec(
         pflags = _encode_idl(idl)
         if "optional" in idl:
             if defval is _NOTHING:
-                if typ is VARIANT:
+                if (
+                    "out" in idl
+                    and "in" not in idl
+                    and issubclass(typ, ctypes._Pointer)
+                ):
+                    # Leave no default so `ctypes` allocates a fresh
+                    # slot for the method to write to, instead of
+                    # sending a null pointer the stub may reject.
+                    pass
+                elif typ is VARIANT:
                     defval = VARIANT.missing
                 elif typ is ctypes.POINTER(VARIANT):
                     defval = ctypes.pointer(VARIANT.missing)

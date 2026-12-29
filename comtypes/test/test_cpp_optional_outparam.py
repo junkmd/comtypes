@@ -1,4 +1,4 @@
-"""Characterize `[out, optional]` interface pointers from IDL.
+"""Probe `[out, optional]` interface pointers from IDL.
 
 The C++ test server declares `QueryItem` with two
 `[out, optional, defaultvalue(0)]` interface-pointer parameters, the
@@ -6,14 +6,13 @@ shape reported in issue #210. MIDL compiles the declaration with
 warnings MIDL2400/MIDL2401, but the type library it produces carries
 no default value, so comtypes generates the parameters without the
 integer default that ArcObjects' type library has. `_resolve_argspec`
-then supplies a null pointer for each, and the out-of-process stub
-rejects a null reference pointer. This test pins that current failure
-form; it is not the desired behavior.
+then leaves no default so `ctypes` allocates a slot for each, and
+the out-of-process stub accepts the non-null pointers.
 """
 
 import unittest
 
-from comtypes import CLSCTX_LOCAL_SERVER, COMError
+from comtypes import CLSCTX_LOCAL_SERVER
 from comtypes.client import CreateObject, GetModule
 
 try:
@@ -36,26 +35,11 @@ class OptionalOutTest(unittest.TestCase):
             clsctx=CLSCTX_LOCAL_SERVER,
             interface=IOptionalOutTest,
         )
-        with self.assertRaises(
-            COMError,
-            msg=(
-                "CHARACTERIZATION: the generated parameters have no "
-                "integer default, so a null pointer is sent for each "
-                "[out, optional] interface pointer and the stub "
-                "rejects it. When this is fixed, QueryItem(0) must "
-                "instead return three non-None interface pointers, "
-                "and this assert is expected to fail."
-            ),
-        ) as caught:
-            server.QueryItem(0)
-        self.assertEqual(
-            caught.exception.args[0],
-            -2147023116,  # RPC_X_NULL_REF_POINTER
-            "CHARACTERIZATION: expected 'A null reference pointer was "
-            "passed to the stub.'; a different HRESULT means the "
-            "failure form changed and the characterization must be "
-            "revisited",
-        )
+        result = server.QueryItem(0)
+        print(f"QueryItem(0) returned: {result!r}")
+        self.assertEqual(len(result), 3)
+        for item in result:
+            self.assertIsNotNone(item)
 
 
 if __name__ == "__main__":
